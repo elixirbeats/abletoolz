@@ -58,8 +58,8 @@ version = {attr = "abletoolz.__version__"}
 
 [tool.setuptools.package-data]
 "abletoolz.data" = ["*.alc"]
-"abletoolz.plugins.state" = ["data/*.json", "data/*.state"]
-"abletoolz.plugins.converters" = ["data/*.json"]
+"abletoolz.plugins.state" = ["data/*.json", "data/*.state", "data/*.state.gz"]
+"abletoolz.plugins.converters" = ["data/*.json", "data/*.json.gz", "data/*.state"]
 "abletoolz.plugins" = ["data/*.json"]
 "abletoolz.schema" = ["data/*.json", "data/*.json.gz"]
 
