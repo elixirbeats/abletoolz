@@ -3,6 +3,12 @@
 User-facing changes and migration notes, newest first. Current usage belongs in
 the [README](README.md); `abletoolz --plugin-maps` prints plugin-by-plugin support.
 
+## 2.2.2 — 2026-12-28
+
+- An install from PyPI carries every plugin data file. FabFilter Saturn, Volcano 2
+  and Timeless 2, Serum and Lounge Lizard devices stopped the whole plan with a
+  missing file, and no plan was written (#28).
+
 ## 2.2.1 — 2026-11-03
 
 - Every command prints one short block per set: its Live version, BPM and
