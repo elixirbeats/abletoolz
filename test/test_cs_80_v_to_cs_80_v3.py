@@ -56,7 +56,8 @@ def test_all_four_old_plugins_convert_into_cs_80_v3_and_are_hosted() -> None:
     for generation in cs_80_v.GENERATIONS:
         found = CATALOG.converter(generation.map_id, "arturia.cs-80-v3")
         assert found is not None and found.measured.evidence == (StateEvidence.HOSTED,)
-        assert CATALOG.find(CATALOG.by_map_id(generation.map_id).vst2.id) is CATALOG.by_map_id(generation.map_id)  # type: ignore[union-attr]
+        old = CATALOG.by_map_id(generation.map_id)
+        assert old is not None and old.vst2 is not None and CATALOG.find(old.vst2.id) is old
 
 
 def test_the_map_places_every_cs_80_v3_control_once_inside_the_chunk() -> None:
@@ -112,14 +113,16 @@ def test_a_sine_switched_off_is_on_at_no_level_and_one_switched_on_keeps_its_lev
         chunk(Patch1_OSC1_ON_SIN=0.25, Patch1_OSC1_SINUS=0.3, Patch1_OSC2_ON_SIN=0.75, Patch1_OSC2_SINUS=0.4)
     )
     assert (values["Patch1_OSC1_ON_SIN"], values["Patch1_OSC1_SINUS"]) == (1.0, 0.0)
-    assert (values["Patch1_OSC2_ON_SIN"], values["Patch1_OSC2_SINUS"]) == (1.0, pytest.approx(0.4))
+    assert values["Patch1_OSC2_ON_SIN"] == 1.0
+    assert values["Patch1_OSC2_SINUS"] == pytest.approx(0.4)
 
 
 def test_a_ring_modulator_switched_off_plays_with_its_modulation_knob_at_full() -> None:
     off = convert(chunk(ON_RINGMOD=0.25, RING_MODULATION=0.2))
     on = convert(chunk(ON_RINGMOD=0.75, RING_MODULATION=0.2))
     assert (off["ON_RINGMOD"], off["RING_MODULATION"]) == (1.0, 1.0)
-    assert (on["ON_RINGMOD"], on["RING_MODULATION"]) == (1.0, pytest.approx(0.2))
+    assert on["ON_RINGMOD"] == 1.0
+    assert on["RING_MODULATION"] == pytest.approx(0.2)
 
 
 def test_modulation_slots_are_written_as_the_ports_write_them() -> None:
@@ -203,7 +206,9 @@ def test_the_baseline_is_the_plugin_s_default_and_unknown_names_are_refused() ->
 
 
 def test_a_plan_offers_cs_80_v3_as_a_vst2_a_vst3_and_an_au() -> None:
-    source = CATALOG.find(CATALOG.by_map_id(V2.map_id).vst2.id)  # type: ignore[union-attr]
+    v2 = CATALOG.by_map_id(V2.map_id)
+    assert v2 is not None and v2.vst2 is not None
+    source = CATALOG.find(v2.vst2.id)
     assert source is not None
     machine = Machine(vst2=(), vst3={}, au=lambda identifier: False, loadable=lambda info: False)
     targets = {target.id: target for target in mapped_targets(source, PluginKind.VST, machine)}

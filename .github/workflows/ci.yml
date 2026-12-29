@@ -20,7 +20,7 @@ jobs:
       - run: python -m pip install .[dev]
       - run: ruff check .
       - run: ruff format --check .
-      - run: mypy abletoolz
+      - run: mypy abletoolz test
 
   build:
     runs-on: ubuntu-latest

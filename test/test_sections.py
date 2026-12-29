@@ -35,6 +35,7 @@ from xml.etree import ElementTree as ET
 import pytest
 from conftest import SKELETONS, writable_set
 
+from abletoolz.elements import get_element
 from abletoolz.formats import live_document
 from abletoolz.live_set import AbletonSet
 from abletoolz.live_set.clips import AudioClipRef, ClipLocation, MidiClipRef
@@ -186,10 +187,10 @@ def test_place_clip_leaves_loop_markers_alone_on_a_looping_clip(tmp_path: pathli
     """A looping clip repeats to fill its span; its markers are clip-internal time."""
     ableton_set = writable_set("10.0.6", tmp_path)
     donor = arrangement_midi(ableton_set, "2-Drum Rack")[0]
-    before = ET.tostring(donor.clip_element.find("Loop"), encoding="unicode")  # type: ignore[arg-type]
+    before = ET.tostring(get_element(donor.clip_element, "Loop"), encoding="unicode")
 
     placed = ableton_set.clips.place_clip(donor, track=ableton_set.tracks.named("2-Drum Rack"), at=1024.0, length=128.0)
-    assert ET.tostring(placed.clip_element.find("Loop"), encoding="unicode") == before  # type: ignore[arg-type]
+    assert ET.tostring(get_element(placed.clip_element, "Loop"), encoding="unicode") == before
 
 
 def test_place_clip_refuses_an_occupied_span(tmp_path: pathlib.Path) -> None:

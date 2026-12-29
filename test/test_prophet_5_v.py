@@ -15,11 +15,11 @@ import pytest
 
 from abletoolz.plugins.identity.ids import PluginKind
 from abletoolz.plugins.state.all_plugins import CATALOG
+from abletoolz.plugins.state.arturia_v import Control
 from abletoolz.plugins.state.errors import StateTransformError
 from abletoolz.plugins.state.plugin_map import FormatState
 from abletoolz.plugins.state.prophet_5_v import (
     PROPHET_5_V_VST2,
-    Control,
     Prophet5Patch,
     Prophet5Value,
     baseline,

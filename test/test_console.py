@@ -110,4 +110,4 @@ def test_a_name_the_output_cannot_encode_shows_as_a_stand_in(monkeypatch: pytest
     console.setup()
     console.render_set(SetRecord(path="d.als", samples_missing=1, samples_missing_by_name={"kick 大.wav": 1}))
     out.flush()
-    assert "kick ?.wav" in out.buffer.getvalue().decode("cp1252")  # type: ignore[attr-defined]
+    assert "kick ?.wav" in out.buffer.getvalue().decode("cp1252")

@@ -130,17 +130,22 @@ def read(module: pathlib.Path, uid_fields: UidFields, cache_path: pathlib.Path) 
     if key not in cache:
         cache[key] = json.loads(_host(module, uid_fields, cache_path.parent))
         _write_cache(cache_path, key, cache[key])
-    return tuple(
-        Vst3Parameter(
-            id=int(str(entry["id"])),
-            title=str(entry["title"]),
-            steps=int(str(entry["steps"])),
-            flags=frozenset(str(flag) for flag in entry["flags"]),  # type: ignore[attr-defined]
-            minimum=float(str(entry["minimum"])),
-            maximum=float(str(entry["maximum"])),
-            default=float(str(entry["default"])),
-        )
-        for entry in cache[key]
+    return tuple(parameter(entry) for entry in cache[key])
+
+
+def parameter(entry: Mapping[str, object]) -> Vst3Parameter:
+    """One parameter as the host reports it: its JSON entry, every value a string or a number, flags a list."""
+    flags = entry["flags"]
+    if not isinstance(flags, list):
+        raise ValueError(f"a parameter's flags are a list, not {flags!r}")
+    return Vst3Parameter(
+        id=int(str(entry["id"])),
+        title=str(entry["title"]),
+        steps=int(str(entry["steps"])),
+        flags=frozenset(str(flag) for flag in flags),
+        minimum=float(str(entry["minimum"])),
+        maximum=float(str(entry["maximum"])),
+        default=float(str(entry["default"])),
     )
 
 

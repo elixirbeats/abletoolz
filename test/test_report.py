@@ -25,7 +25,7 @@ from abletoolz.plugins.container.device import PluginDevices
 from abletoolz.plugins.loadable import LoadableOracle
 from abletoolz.run import meta, report
 from abletoolz.run.job import Findings, SetJob, run_set
-from abletoolz.samples.catalog import DatabaseT, SampleCatalog
+from abletoolz.samples.catalog import DatabaseT, SampleCatalog, SampleRecord
 from abletoolz.samples.relink import Refusal
 
 
@@ -140,7 +140,7 @@ def test_a_relinked_live_sample_reference_is_in_the_record_too(tmp_path: pathlib
     found = tmp_path / "library" / "p45753.wav"
     found.parent.mkdir()
     found.write_bytes(b"RIFF")
-    record = {"name": found.name, "size": 2144028, "last_modified": 1425359424.0}
+    record: SampleRecord = {"name": found.name, "size": 2144028, "last_modified": 1425359424.0}
     database = sample_db(tmp_path / "db.sqlite3", {str(found): record})
     copy = copy_set(tmp_path, "12.2.6", "samples.als")
 

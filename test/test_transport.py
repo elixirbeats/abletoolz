@@ -7,6 +7,7 @@ from xml.etree import ElementTree as ET
 import pytest
 from conftest import skeleton_set
 
+from abletoolz.elements import get_element
 from abletoolz.live_set.transport import Meter
 from abletoolz.schema.upgrade import VST3_SCHEMA, upgrade
 
@@ -30,7 +31,7 @@ def test_a_change_along_the_arrangement_counts_each_part_in_its_own_meter() -> N
     main = live_set.tracks.main().track_root
     target = main.find("DeviceChain/Mixer/TimeSignature/AutomationTarget")
     assert target is not None
-    envelope = ET.SubElement(main.find("AutomationEnvelopes/Envelopes"), "AutomationEnvelope")  # type: ignore[arg-type]
+    envelope = ET.SubElement(get_element(main, "AutomationEnvelopes.Envelopes"), "AutomationEnvelope")
     ET.SubElement(ET.SubElement(envelope, "EnvelopeTarget"), "PointeeId", Value=target.get("Id", ""))
     events = ET.SubElement(ET.SubElement(envelope, "Automation"), "Events")
     for time, value in (("-63072000", FOUR_FOUR), ("16", SIX_EIGHT)):

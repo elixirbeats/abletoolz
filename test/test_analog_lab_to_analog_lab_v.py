@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import struct
+from collections.abc import Sequence
 
 import pytest
 
@@ -14,7 +15,7 @@ from abletoolz.plugins.state.errors import StateTransformError
 from abletoolz.plugins.state.measured import StateEvidence, StateRung
 from abletoolz.plugins.state.plugin_map import FormatState
 
-type Entries = list[tuple[str, str]]
+type Entries = Sequence[tuple[str, str]]
 
 
 def text(value: str) -> str:
@@ -36,7 +37,6 @@ def record(name: str, instrument: int, version: str, *, outer: bool) -> list[str
 
 def archive(root: Entries = (), child: Entries = (), *, instrument: int = 1, version: str = "4.2.3.3897") -> bytes:
     """A synthetic preset archive: its record, the synth patch's record, then a few controls."""
-    root, child = list(root), list(child)
     tokens = [
         *record("Reversed", instrument, version, outer=True),
         *named(root, with_class=True),

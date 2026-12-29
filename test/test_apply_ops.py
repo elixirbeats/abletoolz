@@ -76,6 +76,7 @@ def test_set_notes_op_writes_through_to_the_clip(tmp_path: pathlib.Path) -> None
 def test_set_notes_op_selects_the_clip_by_track_id(tmp_path: pathlib.Path) -> None:
     ableton_set = writable_set("12.4.5b", tmp_path)
     track = next(t for t in ableton_set.tracks.load() if t.name == "1-LOW")
+    assert track.id is not None
     ops = one_op(op="set_notes", track={"id": int(track.id)}, clip={"slot": 1}, notes=[[67, 0.0, 0.5]])
     apply_ops(ableton_set, ops)
     assert [(n.pitch, n.start, n.duration) for n in first_session_clip(ableton_set).notes] == [(67, 0.0, 0.5)]

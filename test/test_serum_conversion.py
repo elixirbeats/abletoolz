@@ -14,7 +14,7 @@ import re
 import struct
 import sys
 import zlib
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 from xml.etree import ElementTree as ET
 
@@ -30,6 +30,7 @@ from abletoolz.plugins.identity.ids import PluginKind
 from abletoolz.plugins.identity.vst3_host import plain_values as host_plain
 from abletoolz.plugins.identity.vst3_host import read_parameters as host_read
 from abletoolz.plugins.identity.vst3_parameters import Vst3Parameter
+from abletoolz.plugins.identity.vst3_parameters import parameter as vst3_parameter
 from abletoolz.plugins.state.all_plugins import CATALOG
 from abletoolz.plugins.state.errors import StateTransformError
 from abletoolz.plugins.state.xfer import SERUM_2_VST3, SERUM_FX_ID_VALUE, SerumChunk, XferJson
@@ -50,7 +51,8 @@ def chunk_of(patch: bytes | bytearray, tables: bytes = b"") -> bytes:
 
 
 def control(name: str) -> dict[str, Any]:
-    return next(c for c in conversion._data()["controls"] if c["serum1"] == name)
+    controls: list[dict[str, Any]] = conversion._data()["controls"]
+    return next(c for c in controls if c["serum1"] == name)
 
 
 def converted(patch: bytes | bytearray, tables: bytes = b"") -> tuple[dict[str, Any], tuple[str, ...]]:
@@ -486,7 +488,7 @@ def _s2_parameters(uid_fields: tuple[int, int, int, int]) -> tuple[Vst3Parameter
 
 def _s2_plain(uid_fields: tuple[int, int, int, int], asked: Mapping[int, Sequence[float]]) -> dict[int, list[float]]:
     """Measured Serum 2 normalizedParamToPlain curves for the fixture parameters above."""
-    curves = {
+    curves: dict[int, Callable[[float], float]] = {
         0: lambda u: u,
         7: lambda u: u,
         1000024: lambda u: round(u * 15) + 1.0,
@@ -507,8 +509,8 @@ def _s2_plain(uid_fields: tuple[int, int, int, int], asked: Mapping[int, Sequenc
 def _serum_device(
     assigned: Sequence[tuple[int, int, str, float]],
     *,
-    envelopes: Mapping[int, Sequence[float]] = (),  # type: ignore[assignment]
-    modulations: Mapping[int, Sequence[float]] = (),  # type: ignore[assignment]
+    envelopes: Mapping[int, Sequence[float]] | None = None,
+    modulations: Mapping[int, Sequence[float]] | None = None,
     midi_slots: Sequence[int] = (),
 ) -> tuple[ET.Element, PluginDevice, dict[int, str], dict[int, str]]:
     """A Serum 1 VST2 device in a Live 11.3 set with configured slots, envelopes, modulations and MIDI mappings."""
@@ -524,7 +526,7 @@ def _serum_device(
         get_element(slot, "VisualIndex").set("Value", str(pos))
         get_element(slot, "ParameterName").set("Value", name)
         get_element(slot, "ParameterValue.Manual").set("Value", str(manual))
-    for pos, vals in dict(envelopes).items():
+    for pos, vals in (envelopes or {}).items():
         target = get_element(plist[pos], "ParameterValue.AutomationTarget").attrib["Id"]
         auto_targets[pos] = target
         env = ET.SubElement(ET.SubElement(root, "Envelopes"), "AutomationEnvelope")
@@ -532,7 +534,7 @@ def _serum_device(
         evs = ET.SubElement(ET.SubElement(env, "Automation"), "Events")
         for t, v in enumerate(vals):
             ET.SubElement(evs, "FloatEvent", Time=str(t), Value=str(v))
-    for pos, vals in dict(modulations).items():
+    for pos, vals in (modulations or {}).items():
         target = get_element(plist[pos], "ParameterValue.ModulationTarget").attrib["Id"]
         mod_targets[pos] = target
         env = ET.SubElement(ET.SubElement(root, "Envelopes"), "ClipEnvelope")
@@ -661,18 +663,7 @@ def test_serum_to_serum_2_clip_modulation_and_unmapped_fx_controls() -> None:
 def test_serum_to_serum_2_against_installed_serum_2_vst3() -> None:
     module = pathlib.Path("/Library/Audio/Plug-Ins/VST3/Serum2.vst3")
     raw = host_read(module, SERUM_2_VST3.uid_fields)
-    installed = tuple(
-        Vst3Parameter(
-            id=int(str(e["id"])),
-            title=str(e["title"]),
-            steps=int(str(e["steps"])),
-            flags=frozenset(str(f) for f in e["flags"]),  # type: ignore[attr-defined]
-            minimum=float(str(e["minimum"])),
-            maximum=float(str(e["maximum"])),
-            default=float(str(e["default"])),
-        )
-        for e in raw
-    )
+    installed = tuple(map(vst3_parameter, raw))
 
     def params(uid_fields: tuple[int, int, int, int]) -> tuple[Vst3Parameter, ...]:
         return installed

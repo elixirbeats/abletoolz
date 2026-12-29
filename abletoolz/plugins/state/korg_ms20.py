@@ -135,7 +135,7 @@ class Line:
         return self.low + (self.high - self.low) * normalized
 
     def normalized(self, value: Ms20Value) -> float:
-        if type(value) not in (int, float) or not math.isfinite(value):  # type: ignore[arg-type]
+        if not (type(value) is int or type(value) is float) or not math.isfinite(value):
             raise StateTransformError(f"{value!r} is not a finite number")
         normalized = (float(value) - self.low) / (self.high - self.low)
         if not -1e-9 <= normalized <= 1 + 1e-9:

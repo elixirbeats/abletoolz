@@ -288,29 +288,31 @@ def test_an_unreadable_subfolder_is_skipped_and_an_unreadable_root_is_not(
 def test_the_windows_walker_skips_an_unreadable_subfolder(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    root, blocked = unreadable_drive(tmp_path)
-    real_dll = ctypes.WinDLL
+    # Nested rather than only skipped, so mypy reads ctypes as on Windows.
+    if sys.platform == "win32":
+        root, blocked = unreadable_drive(tmp_path)
+        real_dll = ctypes.WinDLL
 
-    class Kernel:
-        """kernel32, except CreateFileW refuses ``blocked`` the way Windows refuses System Volume Information."""
+        class Kernel:
+            """kernel32, except CreateFileW refuses ``blocked`` the way Windows refuses System Volume Information."""
 
-        def __init__(self, name: str, use_last_error: bool) -> None:
-            self._real = real_dll(name, use_last_error=use_last_error)
-            real_open = self._real.CreateFileW
+            def __init__(self, name: str, use_last_error: bool) -> None:
+                self._real = real_dll(name, use_last_error=use_last_error)
+                real_open = self._real.CreateFileW
 
-            def create_file(path: str, *rest: object) -> object:
-                if pathlib.Path(path) == blocked:
-                    ctypes.set_last_error(5)  # ERROR_ACCESS_DENIED
-                    return wintypes.HANDLE(-1).value
-                real_open.argtypes, real_open.restype = create_file.argtypes, create_file.restype  # type: ignore[attr-defined]
-                return real_open(path, *rest)
+                def create_file(path: str, *rest: object) -> object:
+                    if pathlib.Path(path) == blocked:
+                        ctypes.set_last_error(5)  # ERROR_ACCESS_DENIED
+                        return wintypes.HANDLE(-1).value
+                    real_open.argtypes, real_open.restype = create_file.argtypes, create_file.restype  # type: ignore[attr-defined]  # the walker sets these on whatever CreateFileW is
+                    return real_open(path, *rest)
 
-            self.CreateFileW = create_file
+                self.CreateFileW = create_file
 
-        def __getattr__(self, name: str) -> object:
-            return getattr(self._real, name)
+            def __getattr__(self, name: str) -> object:
+                return getattr(self._real, name)
 
-    monkeypatch.setattr(ctypes, "WinDLL", Kernel)
-    assert [entry.name for entry in discover_audio_files(root, "auto")] == ["kick.wav"]
-    with pytest.raises(PermissionError):
-        list(discover_audio_files(blocked, "auto"))
+        monkeypatch.setattr(ctypes, "WinDLL", Kernel)
+        assert [entry.name for entry in discover_audio_files(root, "auto")] == ["kick.wav"]
+        with pytest.raises(PermissionError):
+            list(discover_audio_files(blocked, "auto"))

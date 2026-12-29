@@ -7,6 +7,7 @@ import struct
 from typing import Any
 
 import pytest
+from conftest import number
 from test_korg_legacy_cell import POLYSIX, cell, ms20
 from test_korg_legacy_cell import bank as cell_bank
 from test_korg_ms20 import CORPUS, HOSTED, bank, program
@@ -19,7 +20,7 @@ from abletoolz.plugins.state.all_plugins import CATALOG
 from abletoolz.plugins.state.errors import StateTransformError
 from abletoolz.plugins.state.korg_legacy_cell import LEGACY_CELL_VST2, LegacyCellBank
 from abletoolz.plugins.state.korg_ms20 import MS20_VST2, Cable, Ms20Program, Ms20Value
-from abletoolz.plugins.state.korg_ms20_v import Ms20VPatch
+from abletoolz.plugins.state.korg_ms20_v import Ms20VPatch, controls
 from abletoolz.plugins.state.measured import StateEvidence
 
 DATA = conversion._calibration()
@@ -63,7 +64,7 @@ def test_calibrated_controls_land_where_ms20_v_measured_the_same_sound() -> None
     assert values["MS20VCO_FineTuneOsc2"] == pytest.approx(-7.0, abs=1e-5)
     assert values["MG_RateUnSynced"] == pytest.approx(0.109 + 1.8895 * 4, abs=1e-4)
     glide = DATA["glide_seconds"]["target"]
-    u = conversion.controls()["Portamento_Time"].normalized(values["Portamento_Time"])
+    u = controls()["Portamento_Time"].normalized(values["Portamento_Time"])
     assert conversion._interp(u, glide) == pytest.approx(0.31, rel=0.01)
     depth = DATA["pitch_depth_cents"]["mg"]["target"]
     assert conversion._interp(values["MS20VCO_FMTotalAmount"], depth) == pytest.approx(386.0, rel=0.01)
@@ -92,7 +93,7 @@ def test_every_knob_by_knob_table_covers_the_whole_knob_inside_ms20_v_s_range() 
         knobs = [knob for knob, _ in table["points"]]
         assert knobs == sorted(knobs) and knobs[0] == 0.0 and knobs[-1] == 10.0, key
         for _, setting in table["points"]:
-            conversion.controls()[key].normalized(setting)
+            controls()[key].normalized(setting)
 
 
 @pytest.mark.parametrize(
@@ -224,4 +225,4 @@ def test_every_bank_from_real_sets_converts_or_is_refused_for_holding_no_ms20() 
 def test_a_decay_short_of_the_first_knob_position_matched_at_ms20_v_s_longest_converts_without_a_warning() -> None:
     result = converted({"EG 2 Decay": 9.5, "EG 2 Sustain": 0.0})
     assert not any("EG2 decay" in notice for notice in result.notices)
-    assert 0.959 < Ms20VPatch.parse(result.patch).values()["EG2_Decay"] < 1.0  # type: ignore[operator]
+    assert 0.959 < number(Ms20VPatch.parse(result.patch).values()["EG2_Decay"]) < 1.0

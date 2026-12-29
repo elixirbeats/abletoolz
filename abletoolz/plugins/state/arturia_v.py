@@ -84,7 +84,7 @@ class Control:
             if item not in self.choices or type(value) is float:
                 raise StateTransformError(f"{self.key} has no setting {value!r}")
             return self.choices.index(item) / (len(self.choices) - 1)
-        if type(value) not in (int, float) or not math.isfinite(value):  # type: ignore[arg-type]
+        if not (type(value) is int or type(value) is float) or not math.isfinite(value):
             raise StateTransformError(f"{self.key} takes a finite number, not {value!r}")
         number = float(value)
         if self.table:

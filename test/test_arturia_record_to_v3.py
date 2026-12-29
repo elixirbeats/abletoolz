@@ -46,7 +46,9 @@ def test_a_word_stored_as_itself_is_copied_and_one_past_its_range_is_said() -> N
 def test_a_cord_s_source_is_written_as_its_item_and_none_as_the_first() -> None:
     cord = arturia_v2.Control(40, steps=(160, 1))
     assert cord.stored(-1.0) == (0.0, True)
-    assert cord.stored(45.0) == (pytest.approx(46 / 159), True)
+    value, exact = cord.stored(45.0)
+    assert value == pytest.approx(46 / 159)
+    assert exact
     assert cord.stored(200.0) == (1.0, False)
 
 

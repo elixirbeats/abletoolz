@@ -6,13 +6,14 @@ import os
 import pathlib
 
 import pytest
+from conftest import number
 from test_pro53 import PLAIN, bank
 
 from abletoolz.plugins.converters import pro53 as conversion
 from abletoolz.plugins.state.all_plugins import CATALOG
 from abletoolz.plugins.state.errors import StateTransformError
 from abletoolz.plugins.state.measured import StateEvidence
-from abletoolz.plugins.state.pro53 import CONTROL_BY_NAME, Pro53Bank
+from abletoolz.plugins.state.pro53 import CONTROL_BY_NAME, Pro53Bank, Pro53Value
 from abletoolz.plugins.state.prophet_5_v import Prophet5Patch, controls
 
 # PLAIN with both pulse widths at the middle: everything in it is measured or at a shared end.
@@ -25,9 +26,9 @@ CORPUS = pathlib.Path(
 )
 
 
-def with_values(**changes: object) -> bytes:
+def with_values(**changes: Pro53Value) -> bytes:
     edits = {name.replace("_", " "): value for name, value in changes.items()}
-    return Pro53Bank.parse(bank(CARRIED)).with_values(edits).encode()  # type: ignore[arg-type]
+    return Pro53Bank.parse(bank(CARRIED)).with_values(edits).encode()
 
 
 def test_the_converter_joins_the_two_maps_and_is_not_predictable() -> None:
@@ -45,7 +46,7 @@ def test_a_patch_of_measured_and_shared_controls_converts_and_reads_back_in_prop
     assert values["Prophet5Lfo_RateUnSynced"] == pytest.approx(CONTROL_BY_NAME["LFO Frequency"].curve.value(0.0))
     assert values["VCA_Prophet5ADSR_Sustain"] == pytest.approx(1.0)
     # Cutoff 70 of 127 is 66.1 st, between the matched 60.5 st (224 Hz) and 68.0 st (358 Hz).
-    assert 224.0 < values["Prophet5VCF_Freq"] < 358.0  # type: ignore[operator]
+    assert 224.0 < number(values["Prophet5VCF_Freq"]) < 358.0
     assert converted.notices[0] == conversion.NOT_HEARD_NOTE
 
 
@@ -81,6 +82,7 @@ def test_the_delay_goes_to_fx_slot_1_by_its_rendered_points() -> None:
     mix, gain = conversion._wet(100 * 64 / 127)
     assert values["FX1_Dry_Wet"] == pytest.approx(mix) and 50 < mix < 51
     calibrated = controls()["Volume"].value(conversion._calibration()["master_volume"])
+    assert isinstance(calibrated, float)
     assert values["Volume"] == pytest.approx(calibrated + gain) and gain == pytest.approx(-2.96, abs=0.01)
     assert converted.notices[4:] == ("Not carried: the saved pitch bend (0.00, centre is 0.50).",)
 
@@ -117,7 +119,7 @@ def test_the_delay_s_invert_modulation_and_midi_sync_are_reported() -> None:
     ],
 )
 def test_the_saved_wheel_is_written_where_it_moves_its_destinations_as_far(
-    changes: dict[str, object], wheel: float, warned: bool
+    changes: dict[str, Pro53Value], wheel: float, warned: bool
 ) -> None:
     converted = conversion.convert(with_values(**changes))
     assert Prophet5Patch.parse(converted.patch).values()["VST3_CtrlModWheel"] == pytest.approx(wheel, abs=0.005)
@@ -127,7 +129,7 @@ def test_the_saved_wheel_is_written_where_it_moves_its_destinations_as_far(
 def test_resonance_and_the_filter_sustain_cross_by_their_coarse_evidence() -> None:
     values = Prophet5Patch.parse(conversion.convert(with_values(Filter_Resonance=100.0, Filter_Sustain=25.0)).patch)
     # 100% resonance rose 47 dB on Pro-53, between Prophet-5 V's 8 (45 dB) and 10 (50 dB).
-    assert 8.0 < values.values()["Prophet5VCF_Res"] < 10.0  # type: ignore[operator]
+    assert 8.0 < number(values.values()["Prophet5VCF_Res"]) < 10.0
     # Pro-53 knobs hold 127 steps, so 25% lands on 25.2%.
     assert values.values()["VCF_Prophet5ADSR_Sustain"] == pytest.approx(0.252, abs=0.001)
 
@@ -142,11 +144,11 @@ def test_matched_controls_take_the_value_that_sounded_nearest() -> None:
     values = Prophet5Patch.parse(conversion.convert(with_values(**changes)).patch).values()
     # Each sits between its two matched neighbours: 48.4 st of envelope at 3.54, the rest interpolated.
     assert values["Prophet5VCF_EnvAmt"] == pytest.approx(3.54, abs=0.01)
-    assert 4.088 < values["Prophet5VCO_Osc2Level"] < 5.669  # type: ignore[operator]
+    assert 4.088 < number(values["Prophet5VCO_Osc2Level"]) < 5.669
     # Prophet-5 V holds a little lower than Pro-53 at the same sustain fraction.
-    assert 0.4338 < values["VCA_Prophet5ADSR_Sustain"] < 0.5406  # type: ignore[operator]
+    assert 0.4338 < number(values["VCA_Prophet5ADSR_Sustain"]) < 0.5406
     # Prophet-5 V's release runs longer than the half-way calibration put it, to end where Pro-53's does.
-    assert 1.116 < values["VCA_Prophet5ADSR_Release"] < 3.266  # type: ignore[operator]
+    assert 1.116 < number(values["VCA_Prophet5ADSR_Release"]) < 3.266
 
 
 # Rendered on both plugins at these settings: pitch within 2 cents, the amp's half-way times within 2%
@@ -225,7 +227,7 @@ def test_glide_outside_unison_is_reported_and_inside_unison_carried_by_its_pitch
     assert "glide 50%" in conversion.convert(with_values(Glide_Time=50.0)).notices[-1]
     converted = conversion.convert(with_values(Glide_Time=63.0, Unisono_Mode=True))
     # 63% in unison sits between the matched 61.4% (0.191 s) and 69.3% (0.376 s).
-    assert 0.1907 < Prophet5Patch.parse(converted.patch).values()["Glider_Time"] < 0.3757  # type: ignore[operator]
+    assert 0.1907 < number(Prophet5Patch.parse(converted.patch).values()["Glider_Time"]) < 0.3757
     assert not any("outlasts" in notice for notice in converted.notices)
     # Below 37% Pro-53's glide did not move at all in unison.
     quiet = conversion.convert(with_values(Glide_Time=30.0, Unisono_Mode=True))
@@ -239,8 +241,8 @@ def test_glide_outside_unison_is_reported_and_inside_unison_carried_by_its_pitch
 def test_the_filter_envelope_s_attack_and_decay_follow_the_cutoff_s_matched_path() -> None:
     values = Prophet5Patch.parse(conversion.convert(with_values(Filter_Attack=70.0, Filter_Decay=70.0)).patch).values()
     # 70% sits between the matched 63.8% and 74.0%: attack 0.455 to 1.33 s, decay 1.43 to 3.89 s.
-    assert 0.4549 < values["VCF_Prophet5ADSR_Attack"] < 1.333  # type: ignore[operator]
-    assert 1.432 < values["VCF_Prophet5ADSR_Decay"] < 3.893  # type: ignore[operator]
+    assert 0.4549 < number(values["VCF_Prophet5ADSR_Attack"]) < 1.333
+    assert 1.432 < number(values["VCF_Prophet5ADSR_Decay"]) < 3.893
 
 
 @pytest.mark.parametrize(
@@ -259,7 +261,7 @@ def test_the_filter_envelope_s_attack_and_decay_follow_the_cutoff_s_matched_path
     ],
 )
 def test_a_control_with_no_counterpart_converts_as_near_as_it_can_and_warns(
-    changes: dict[str, object], key: str | None, written: float | None, warning: str
+    changes: dict[str, Pro53Value], key: str | None, written: float | None, warning: str
 ) -> None:
     patch = with_values(**changes)
     converted = conversion.convert(patch)

@@ -14,9 +14,10 @@ from xml.etree import ElementTree as ET
 
 import pytest
 
+from abletoolz.elements import get_element
 from abletoolz.formats.arturia_archive import TwoArchives
 from abletoolz.plugins.container.parameter_list import FLOAT_SLOT, VST_SLOTS, as_vst_slots
-from abletoolz.plugins.identity.ids import PluginKind
+from abletoolz.plugins.identity.ids import AuId, PluginKind
 from abletoolz.plugins.state.all_plugins import CATALOG
 from abletoolz.plugins.state.errors import StateTransformError
 from abletoolz.plugins.state.fabfilter import PRO_C_2_TABLE
@@ -28,7 +29,9 @@ ARCHIVE = b"22 serialization::archive 10 0 7 0 7 7 Default 6 Stereo 61 7 Arturia
 def preset(map_id: str, **entries: object) -> bytes:
     unit = CATALOG.by_map_id(map_id)
     assert unit is not None
-    component_type, subtype, manufacturer = unit.plugin_format(PluginKind.AU).id.identifier  # type: ignore[union-attr]
+    au_id = unit.plugin_format(PluginKind.AU).id
+    assert isinstance(au_id, AuId)
+    component_type, subtype, manufacturer = au_id.identifier
     identity = {"type": component_type, "subtype": subtype, "manufacturer": manufacturer, "version": 0}
     return plistlib.dumps(identity | entries, fmt=plistlib.FMT_XML)
 
@@ -74,10 +77,10 @@ def slot(tag: str, number: int) -> ET.Element:
     element = ET.Element(tag, Id=str(number))
     for name, value in (("ParameterName", ""), ("ParameterId", "-1"), ("VisualIndex", "1073741823")):
         ET.SubElement(element, name, Value=value)
-    value = ET.SubElement(element, "ParameterValue")
-    ET.SubElement(value, "AutomationTarget", Id=str(1000 + 2 * number))
+    parameter_value = ET.SubElement(element, "ParameterValue")
+    ET.SubElement(parameter_value, "AutomationTarget", Id=str(1000 + 2 * number))
     if tag == FLOAT_SLOT:
-        ET.SubElement(value, "ModulationTarget", Id=str(1001 + 2 * number))
+        ET.SubElement(parameter_value, "ModulationTarget", Id=str(1001 + 2 * number))
     return element
 
 
@@ -91,10 +94,12 @@ def test_an_au_device_leaving_for_a_vst_keeps_128_float_slots_with_fresh_modulat
     assert len(parameters) == VST_SLOTS and {child.tag for child in parameters} == {FLOAT_SLOT}
     enum_slot = parameters[1]
     assert enum_slot.get("Id") == "1"
-    assert enum_slot.find("ParameterValue/AutomationTarget").get("Id") == "1002"  # type: ignore[union-attr]
-    modulation = [int(child.find("ParameterValue/ModulationTarget").get("Id", "")) for child in parameters[1::2]]  # type: ignore[union-attr]
+    assert get_element(enum_slot, "ParameterValue.AutomationTarget", attribute="Id") == "1002"
+    modulation = [
+        int(get_element(child, "ParameterValue.ModulationTarget", attribute="Id")) for child in parameters[1::2]
+    ]
     assert modulation == list(range(5000, 5064))
-    assert root.find("LiveSet/NextPointeeId").get("Value") == "5064"  # type: ignore[union-attr]
+    assert get_element(root, "LiveSet.NextPointeeId", attribute="Value") == "5064"
 
 
 @pytest.mark.parametrize("map_id", ["arturia.cs-80-v3", "arturia.chorus-jun-6", "arturia.dist-tube-culture"])

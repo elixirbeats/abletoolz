@@ -9,10 +9,11 @@ from xml.etree import ElementTree as ET
 import pytest
 from conftest import copy_set, skeleton_set
 
+from abletoolz.elements import get_element
 from abletoolz.formats import hex_text, live_document, path_data
 from abletoolz.live_set import AbletonSet
 from abletoolz.live_set.sample_ref import RelativePathType, Resolution, SampleRef
-from abletoolz.samples.catalog import SampleCatalog
+from abletoolz.samples.catalog import DatabaseT, SampleCatalog
 
 
 def test_fix_matches_float_mtime_db_entry(tmp_path: pathlib.Path) -> None:
@@ -25,10 +26,12 @@ def test_fix_matches_float_mtime_db_entry(tmp_path: pathlib.Path) -> None:
     missing = ableton_set.samples.check()
     assert missing  # scrubbed fixture paths never exist on disk
     target = missing[0]
+    assert target.absolute_element is not None
+    assert target.last_modified is not None
 
     replacement = tmp_path / target.name
     replacement.touch()
-    db = {
+    db: DatabaseT = {
         str(replacement): {
             "name": target.name,
             "last_modified": float(target.last_modified),
@@ -41,9 +44,11 @@ def test_fix_matches_float_mtime_db_entry(tmp_path: pathlib.Path) -> None:
 def test_fix_ignores_wrong_mtime(tmp_path: pathlib.Path) -> None:
     ableton_set = skeleton_set("11.2.10")
     target = ableton_set.samples.check()[0]
+    assert target.absolute_element is not None
+    assert target.last_modified is not None
     original_value = target.absolute_element.get("Value")
 
-    db = {
+    db: DatabaseT = {
         str(tmp_path / target.name): {
             "name": target.name,
             "last_modified": float(target.last_modified) + 999.0,
@@ -67,7 +72,8 @@ def test_fix_skips_offline_catalog_entries(tmp_path: pathlib.Path) -> None:
     available.touch()
     offline = tmp_path / "Offline" / target.name
     target.absolute = offline
-    records = {str(path): {"name": target.name, "size": target.size} for path in [offline, available]}
+    assert target.absolute_element is not None
+    records: DatabaseT = {str(path): {"name": target.name, "size": target.size} for path in [offline, available]}
 
     gone: set[pathlib.Path] = set()
     assert ableton_set.samples.fix(SampleCatalog.from_records(records), gone=gone)
@@ -78,7 +84,9 @@ def test_fix_skips_offline_catalog_entries(tmp_path: pathlib.Path) -> None:
 def test_a_relink_says_once_per_set_that_files_are_gone_from_the_database(tmp_path: pathlib.Path) -> None:
     ableton_set = skeleton_set("11.2.10")
     missing = ableton_set.samples.check()
-    records = {str(tmp_path / "Unplugged" / ref.name): {"name": ref.name, "size": ref.size} for ref in missing}
+    records: DatabaseT = {
+        str(tmp_path / "Unplugged" / ref.name): {"name": ref.name, "size": ref.size} for ref in missing
+    }
 
     relinked = ableton_set.files.relink(SampleCatalog.from_records(records), collect=False)
 
@@ -111,7 +119,7 @@ def test_save_set_keeps_original_when_serialization_fails(tmp_path: pathlib.Path
     ableton_set = AbletonSet(copy)
     assert ableton_set.parse()
     ableton_set.get_file_times()
-    ableton_set.root.find("LiveSet").set("Poison", 0)  # type: ignore[union-attr, arg-type]
+    get_element(ableton_set.root, "LiveSet").set("Poison", 0)  # type: ignore[arg-type]  # the non-string value is the poison
     with pytest.raises(TypeError):
         ableton_set.save_set()
     assert copy.exists()  # original still in place, nothing moved to backup
@@ -191,6 +199,7 @@ def test_a_reference_with_a_path_but_no_date_is_still_checked_and_fixed(tmp_path
     assert not target.pack_resolved  # it kept its path, so it is an ordinary ref
     assert target in ableton_set.samples.check()
 
+    assert target.absolute_element is not None
     replacement = tmp_path / target.name
     replacement.touch()
     ableton_set.samples.fix(SampleCatalog.from_records({str(replacement): {"name": target.name, "size": target.size}}))
@@ -218,7 +227,8 @@ def test_a_project_reference_found_only_by_its_absolute_path_is_repointed(tmp_pa
     root.append(target.sample_ref)
     ableton_set = AbletonSet.from_root(root, ableton_set.path, project_root=tmp_path / "elsewhere")
     (reparsed,) = ableton_set.samples.iterate()
-    assert reparsed.resolution is Resolution.ONLY_BY_ABSOLUTE
+    before = reparsed.resolution  # a local: mypy would carry an attribute narrowing past the fix below
+    assert before is Resolution.ONLY_BY_ABSOLUTE
 
     assert ableton_set.samples.check() == [reparsed]
     assert ableton_set.samples.fix(SampleCatalog.from_records({}))
