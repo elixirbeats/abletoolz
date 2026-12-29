@@ -13,7 +13,7 @@ import pytest
 from conftest import stored_paths, stored_records
 
 from abletoolz.samples import database
-from abletoolz.samples.catalog import SampleCatalog, SampleValue
+from abletoolz.samples.catalog import DatabaseT, SampleCatalog, SampleValue
 from abletoolz.samples.discovery import audio_entries
 
 
@@ -90,7 +90,7 @@ def test_missing_root_does_not_erase_the_existing_catalog(tmp_path: pathlib.Path
 
 
 def test_an_in_memory_catalog_indexes_distinct_same_name_paths(tmp_path: pathlib.Path) -> None:
-    records = {
+    records: DatabaseT = {
         str(tmp_path / "a" / "kick.wav"): {"name": "kick.wav", "size": 1},
         str(tmp_path / "b" / "kick.wav"): {"name": "kick.wav", "size": 2},
     }

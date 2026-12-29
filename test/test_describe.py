@@ -50,7 +50,9 @@ def test_11_0_0_deduplicates_47_clips_into_3_patterns() -> None:
     assert d.patterns is not None
     assert len(d.patterns) == 3
     assert d.arrangement is not None and d.session is not None
-    midi_placements = [entry for entry in d.arrangement if isinstance(entry, ArrangementMidiPlacement)]
+    midi_placements: list[ArrangementMidiPlacement | SessionPlacement] = [
+        entry for entry in d.arrangement if isinstance(entry, ArrangementMidiPlacement)
+    ]
     midi_placements += list(d.session)
     assert len(midi_placements) == 47
     counts: dict[str, int] = {}
@@ -64,7 +66,9 @@ def test_9_0_1_deduplicates_10_clips_into_3_patterns() -> None:
     assert d.patterns is not None
     assert len(d.patterns) == 3
     assert d.arrangement is not None and d.session is not None
-    midi_placements = [entry for entry in d.arrangement if isinstance(entry, ArrangementMidiPlacement)]
+    midi_placements: list[ArrangementMidiPlacement | SessionPlacement] = [
+        entry for entry in d.arrangement if isinstance(entry, ArrangementMidiPlacement)
+    ]
     midi_placements += list(d.session)
     assert len(midi_placements) == 10
 
@@ -238,10 +242,12 @@ def test_to_wire_matches_the_schemas_exact_keys() -> None:
     d = skeleton_set("12.4.5b").describe(DescribeLevel.FULL)
     wire = to_wire(d)
     assert set(wire) == {"set", "tracks", "patterns", "session", "arrangement"}
-    assert set(wire["set"]) == {"creator", "major", "bpm"}
-    for track in wire["tracks"]:
+    set_wire, tracks, session = wire["set"], wire["tracks"], wire["session"]
+    assert isinstance(set_wire, dict) and isinstance(tracks, list) and isinstance(session, list)
+    assert set(set_wire) == {"creator", "major", "bpm"}
+    for track in tracks:
         assert set(track) == {"id", "name", "type", "group_id", "chain"}
-    for entry in wire["session"]:
+    for entry in session:
         assert set(entry) == {"track_id", "slot", "name", "pattern"}
 
 

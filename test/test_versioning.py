@@ -52,11 +52,11 @@ class _Doc:
     def sample_path(self) -> str:
         return "hex"
 
-    @sample_path.since((11, 0, 0))
+    @sample_path.since((11, 0, 0))  # type: ignore[no-redef]  # @versioned pattern: same name registers the 11+ override
     def sample_path(self) -> str:
         return "string"
 
-    @sample_path.since((12, 0, 0))
+    @sample_path.since((12, 0, 0))  # type: ignore[no-redef]  # @versioned pattern: same name registers the 12+ override
     def sample_path(self) -> str:
         return "string-12"
 
@@ -89,11 +89,11 @@ def test_versioned_registration_order_does_not_matter() -> None:
         def tag(self) -> str:
             return "old"
 
-        @tag.since((12, 0, 0))
+        @tag.since((12, 0, 0))  # type: ignore[no-redef]  # @versioned pattern: same name registers the 12+ override
         def tag(self) -> str:
             return "newest"
 
-        @tag.since((10, 0, 0))
+        @tag.since((10, 0, 0))  # type: ignore[no-redef]  # @versioned pattern: same name registers the 10+ override
         def tag(self) -> str:
             return "middle"
 

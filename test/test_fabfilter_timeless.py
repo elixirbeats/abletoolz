@@ -36,7 +36,7 @@ def bank(**units: float) -> list[float]:
     return values
 
 
-def converted(notices: list[str] | None = None, **units: float) -> dict[str, float]:
+def converted(notices: list[str] | None = None, /, **units: float) -> dict[str, float]:
     parameters = conversion.timeless2_to_timeless3_parameters(bank(**units), [] if notices is None else notices)
     return dict(zip(TARGETS, parameters, strict=True))
 
@@ -55,7 +55,9 @@ def test_two_synced_delays_become_the_shorter_one_with_a_time_pan() -> None:
     Which side gets the longer one is the importer's: delay 1 a quarter writes a time pan of -1, as its presets show.
     """
     out = converted(Delay_1_Sync=4, Delay_2_Sync=3, Delay_1_Time=0.3)
-    assert (out["Delay Sync"], out["Delay Time Pan"], out["Delay Time"]) == (4.0, -1.0, pytest.approx(0.3))
+    assert out["Delay Sync"] == 4.0
+    assert out["Delay Time Pan"] == -1.0
+    assert out["Delay Time"] == pytest.approx(0.3)
 
 
 def test_two_free_delays_become_the_shorter_one_and_their_ratio() -> None:
@@ -69,7 +71,9 @@ def test_two_free_delays_become_the_shorter_one_and_their_ratio() -> None:
 @pytest.mark.parametrize("changes", [{"Delay_Link": 1}, {"Delay_1_Sync": 2}])
 def test_linked_delays_or_one_synced_and_one_free_keep_delay_1(changes: dict[str, float]) -> None:
     out = converted(Delay_1_Time=0.4, Delay_2_Time=0.2, Delay_1_Offset=0.25, **changes)
-    assert (out["Delay Time"], out["Delay Offset"], out["Delay Time Pan"]) == (pytest.approx(0.4), 0.25, 0.0)
+    assert out["Delay Time"] == pytest.approx(0.4)
+    assert out["Delay Offset"] == 0.25
+    assert out["Delay Time Pan"] == 0.0
 
 
 def test_feedback_is_their_own_capped_at_100_percent_plus_their_cross_feedback() -> None:
@@ -80,7 +84,9 @@ def test_feedback_is_their_own_capped_at_100_percent_plus_their_cross_feedback()
 
 def test_the_dry_level_is_the_mix_and_the_input_gain_moves_to_the_wet_level() -> None:
     out = converted(Dry_Level=1, Dry_Enabled=1, Wet_Level=0.5, Input_Level=9)
-    assert (out["Mix"], out["Input Level"], out["Output Level"]) == (pytest.approx(0.0), 9.0, -9.0)
+    assert out["Mix"] == pytest.approx(0.0)
+    assert out["Input Level"] == 9.0
+    assert out["Output Level"] == -9.0
     level_db = TABLE["level_db"]
     assert conversion._printed(level_db, out["Wet Level"]) == pytest.approx(conversion._printed(level_db, 0.5) + 9)
 
@@ -112,14 +118,16 @@ def test_a_slot_on_another_slot_s_depth_follows_it_to_where_it_is_sorted() -> No
 def test_a_depth_on_the_input_level_is_rescaled_as_the_importer_does_keeping_the_level() -> None:
     """What FabFilter's importer wrote for a synthetic preset: an envelope follower at 0.3 on an input level of 0 dB."""
     out = converted(Num_Active_Slots=1, Num_Active_EFs=1, Input_Level=0, **slot(1, "EF 1", "Input Level", 0.3))
-    assert (out["Input Level"], out["Slot 1 Level"]) == (0.0, pytest.approx(0.5323, abs=1e-3))
+    assert out["Input Level"] == 0.0
+    assert out["Slot 1 Level"] == pytest.approx(0.5323, abs=1e-3)
 
 
 def test_an_inverted_swing_through_silence_lowers_the_input_level_as_the_importer_does_and_is_said() -> None:
     notices: list[str] = []
     changes = slot(1, "EG 1", "Input Level", 0.2) | {"Slot_1_Inverted": 1}
     out = converted(notices, Num_Active_Slots=1, Num_Active_EGs=1, Input_Level=0, **changes)
-    assert (out["Input Level"], out["Slot 1 Level"]) == (pytest.approx(-12.588, abs=0.02), 0.0)
+    assert out["Input Level"] == pytest.approx(-12.588, abs=0.02)
+    assert out["Slot 1 Level"] == 0.0
     assert "through silence" in notices[0]
 
 

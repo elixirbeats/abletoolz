@@ -85,6 +85,7 @@ def test_db_create_and_fix_through_cli(tmp_path: pathlib.Path) -> None:
     # Ground truth from the fixture: the first missing ref's name and stored mtime.
     probe = skeleton_set("11.2.10")
     target = probe.samples.check()[0]
+    assert target.last_modified is not None
     (samples_dir / target.name).write_bytes(b"\x00" * 16)
 
     assert run_cli("--db", "--db-path", str(db_path), str(samples_dir)) == 0

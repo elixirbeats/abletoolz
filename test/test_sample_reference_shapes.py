@@ -37,7 +37,7 @@ def test_empty_current_slot_does_not_recover_its_historical_source(tmp_path: Pat
     assert reference.unassigned
     assert reference.absolute is None and reference.name == ""
     assert live.samples.check() == []
-    assert not live.samples.fix({})
+    assert not live.samples.fix(SampleCatalog.from_records({}))
     assert ET.tostring(live.root) == before
 
 

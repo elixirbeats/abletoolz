@@ -99,17 +99,16 @@ def test_a_depth_on_a_gain_is_rewritten_as_the_importer_does(
 ) -> None:
     changes = slot(source, "Output Gain", depth, Slot_1_Inverted=float(inverted), Output_Gain=(gain + 36) / 72)
     out = converted(**changes)
-    assert (out["Output Gain"], out["Slot 1 Level"]) == (
-        pytest.approx(new_gain, abs=0.01),
-        pytest.approx(new_depth, abs=1e-3),
-    )
+    assert out["Output Gain"] == pytest.approx(new_gain, abs=0.01)
+    assert out["Slot 1 Level"] == pytest.approx(new_depth, abs=1e-3)
 
 
 def test_an_inverted_swing_through_silence_is_written_as_the_importer_writes_it_and_said() -> None:
     notices: list[str] = []
     changes = slot("EG 1", "Input Gain", 0.2, Slot_1_Inverted=1.0, Input_Gain=0.5)
     out = dict(zip(TARGETS, conversion.volcano2_to_volcano3_parameters(bank(**changes), notices), strict=True))
-    assert (out["Input Gain"], out["Slot 1 Level"]) == (pytest.approx(-12.588, abs=0.01), 0.0)
+    assert out["Input Gain"] == pytest.approx(-12.588, abs=0.01)
+    assert out["Slot 1 Level"] == 0.0
     assert "through silence" in notices[0]
 
 
@@ -122,7 +121,8 @@ def test_an_envelope_in_use_gets_volcano_2_s_curve() -> None:
 def test_an_envelope_not_in_use_at_the_old_default_threshold_gets_volcano_3_s() -> None:
     out = converted(Num_Active_EGs=1 / 6, EG_1_Threshold=0.3, EG_2_Threshold=0.3, EG_3_Threshold=0.5)
     assert out["EG 1 Threshold"] == pytest.approx(0.3)
-    assert (out["EG 2 Threshold"], out["EG 3 Threshold"]) == (pytest.approx(0.27976, abs=1e-5), pytest.approx(0.5))
+    assert out["EG 2 Threshold"] == pytest.approx(0.27976, abs=1e-5)
+    assert out["EG 3 Threshold"] == pytest.approx(0.5)
 
 
 LATER: list[float] = TABLE["appended"]["defaults"]

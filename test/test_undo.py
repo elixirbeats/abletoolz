@@ -87,7 +87,12 @@ def test_a_count_undoes_that_many_commands_with_one_question(
     save_edited(path, "1-first", monkeypatch)
     save_edited(path, "2-second", monkeypatch)
     asked: list[str] = []
-    assert run_undo(["2"], ask=lambda question: asked.append(question) or "y") == 0
+
+    def ask(question: str) -> str:
+        asked.append(question)
+        return "y"
+
+    assert run_undo(["2"], ask=ask) == 0
     assert path.read_bytes() == original and history() == []
     assert asked == ["Restore 2 set(s) from 2 command(s)? [y/N] "]
 

@@ -11,6 +11,7 @@ import datetime
 import json
 import pathlib
 import re
+from collections.abc import Callable
 from xml.etree import ElementTree as ET
 
 import pytest
@@ -22,7 +23,7 @@ from abletoolz.machine import Locations
 from abletoolz.plugins.commands import run_plugin_commands
 from abletoolz.plugins.config import AbletoolzConfig
 from abletoolz.plugins.container.device import PluginDevices
-from abletoolz.plugins.identity.ids import AuIdentifier, PluginKind, Vst2Id
+from abletoolz.plugins.identity.ids import AuId, AuIdentifier, PluginKind, Vst2Id, Vst3Id
 from abletoolz.plugins.identity.plugin_db import PluginDatabase, PluginEntry, PluginSource, write_plugin_db
 from abletoolz.plugins.plan import (
     InstalledVst2,
@@ -45,6 +46,7 @@ from abletoolz.plugins.plan import (
     write_plan,
 )
 from abletoolz.plugins.plan import apply as applying
+from abletoolz.plugins.plan.carry import carry
 from abletoolz.plugins.plan.model import DeviceRef
 from abletoolz.plugins.plan.targets import mapped_targets
 from abletoolz.plugins.state.all_plugins import CATALOG
@@ -56,8 +58,10 @@ PRO_Q3_VST3 = (1925503857, 2051884442, -1182903948, 1568977821)
 SHIMMER = 1936223602
 _SHIMMER_MAP = CATALOG.find(Vst2Id(SHIMMER))
 assert _SHIMMER_MAP is not None and _SHIMMER_MAP.vst3 is not None and _SHIMMER_MAP.au is not None
-SHIMMER_VST3 = _SHIMMER_MAP.vst3.id.uid_fields  # type: ignore[union-attr]
-SHIMMER_AU = _SHIMMER_MAP.au.id.identifier  # type: ignore[union-attr]
+_SHIMMER_VST3_ID, _SHIMMER_AU_ID = _SHIMMER_MAP.vst3.id, _SHIMMER_MAP.au.id
+assert isinstance(_SHIMMER_VST3_ID, Vst3Id) and isinstance(_SHIMMER_AU_ID, AuId)
+SHIMMER_VST3 = _SHIMMER_VST3_ID.uid_fields
+SHIMMER_AU = _SHIMMER_AU_ID.identifier
 
 
 def machine(
@@ -78,9 +82,9 @@ def machine(
     )
 
 
-def edit(path: pathlib.Path, change: object) -> None:
+def edit(path: pathlib.Path, change: Callable[[ET.Element], object]) -> None:
     root = live_document.read(path)
-    change(root)  # type: ignore[operator]
+    change(root)
     path.write_bytes(live_document.encode(root))
 
 
@@ -374,7 +378,7 @@ def test_a_pick_naming_no_target_is_refused_before_anything_is_written(tmp_path:
 
 def test_a_device_takes_the_first_pick_it_can(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """A Live 9 set refuses a VST3 that a newer set takes, so one list covers both."""
-    real = applying.carry
+    real = carry
     monkeypatch.setattr(
         applying,
         "carry",

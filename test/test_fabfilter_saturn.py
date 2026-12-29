@@ -59,7 +59,8 @@ def test_a_depth_on_a_gain_is_rewritten_as_fabfilter_s_importer_does(source: int
     out = converted(
         Num_Active_Slots=1 / 50, Slot_1_Source=source / 34, Slot_1_Target=3 / 195, Slot_1_Level=0.3, Output_Gain=0.5
     )
-    assert (out["Output Gain"], out["Slot 1 Level"]) == (pytest.approx(gain, abs=0.01), pytest.approx(depth, abs=1e-3))
+    assert out["Output Gain"] == pytest.approx(gain, abs=0.01)
+    assert out["Slot 1 Level"] == pytest.approx(depth, abs=1e-3)
 
 
 def test_auto_mute_feedback_is_unrestricted_feedback_turned_round() -> None:

@@ -118,7 +118,7 @@ def test_collecting_one_sample_for_many_references_copies_it_once(tmp_path: path
     again = collector.plan(source, COLLECT_FOLDER)
 
     assert first == again == tmp_path / "Project" / "Samples" / "Imported" / "kick.wav"
-    assert first is not None and not first.exists()
+    assert not first.exists()
     collector.run()
     assert first.read_bytes() == b"RIFF-a"
     # A rerun finds the copy already in place and plans nothing.

@@ -171,7 +171,12 @@ def test_a_plugin_folder_from_config_is_one_the_checks_look_in(
     installed(extra, "Stored.dll")
     assert LoadableOracle(locations).loads(device) is False
     seen: list[Locations] = []
-    monkeypatch.setattr(cli, "process", lambda args, config, here, argv: seen.append(here) or 0)
+
+    def process(args: object, config: object, here: Locations, argv: object) -> int:
+        seen.append(here)
+        return 0
+
+    monkeypatch.setattr(cli, "process", process)
     config = AbletoolzConfig(plugin_paths=[extra])
     assert cli.main(["--check-plugins", str(tmp_path)], config=config, locations=locations) == 0
     (here,) = seen

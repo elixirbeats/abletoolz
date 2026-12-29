@@ -146,6 +146,12 @@ def serum_as(root: ET.Element, name: str, unique_id: int, state: bytes | None = 
     return device
 
 
+def number(value: object) -> float:
+    """A plugin value a test compares as a number: refused when it is a switch or a named setting."""
+    assert type(value) is int or type(value) is float, value
+    return value
+
+
 def parse_editor_state(payload: bytes) -> EditorState:
     """Read a FabFilter editor state back, so a test can hold what ``EditorState.encode`` writes against a set.
 

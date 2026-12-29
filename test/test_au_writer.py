@@ -14,6 +14,7 @@ from xml.etree import ElementTree as ET
 import pytest
 from conftest import AU_UNITS, au_fixture, serum_as, skeleton
 
+from abletoolz.elements import get_element
 from abletoolz.formats import hex_text, live_document
 from abletoolz.plugins.container.device import PluginDevice, PluginDevices
 from abletoolz.plugins.conversion import as_format, write
@@ -78,7 +79,7 @@ def test_the_written_au_device_reads_back_as_that_plugin_holding_that_patch() ->
     assert ClassInfo.parse(written.saved_state.state).plugin_state == au_fixture("valhalla-supermassive", "vst2.chunk")
     preset = written.info.find("Preset/AuPreset")
     assert preset is not None
-    codes = {tag: preset.find(tag).get("Value") for tag in ("Manufacturer", "SubType", "Type")}  # type: ignore[union-attr]
+    codes = {tag: get_element(preset, tag, attribute="Value") for tag in ("Manufacturer", "SubType", "Type")}
     assert codes == {
         "Manufacturer": str(SUPERMASSIVE.identifier[2]),
         "SubType": str(SUPERMASSIVE.identifier[1]),
@@ -92,7 +93,7 @@ def test_an_au_device_becomes_a_vst3_in_a_plugin_device() -> None:
     for tag, value in zip(
         ("ComponentType", "ComponentSubType", "ComponentManufacturer"), SUPERMASSIVE.identifier, strict=True
     ):
-        info.find(tag).set("Value", str(value))  # type: ignore[union-attr]
+        get_element(info, tag).set("Value", str(value))
     device.set_state(au_fixture("valhalla-supermassive", "au.plist"))
     owner = device.owner
     assert owner is not None
@@ -150,7 +151,9 @@ def test_a_vst2_device_becomes_the_au_its_sets_schema_declares(key: str, relabel
     assert {child.tag for child in device.info} == declared
     preset = device.info.find("Preset/AuPreset")
     assert preset is not None
-    assert {child.tag for child in preset} == schemas.members_of(minor_version, "AuPreset")
+    preset_members = schemas.members_of(minor_version, "AuPreset")
+    assert preset_members is not None
+    assert {child.tag for child in preset} == preset_members
     (written,) = [
         item for item in PluginDevices(live_document.parse(live_document.encode(root))) if item.kind is PluginKind.AU
     ]

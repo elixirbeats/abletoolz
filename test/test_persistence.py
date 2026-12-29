@@ -5,6 +5,8 @@ from __future__ import annotations
 import gzip
 import os
 import pathlib
+import subprocess
+import sys
 
 import pytest
 from conftest import SKELETONS, copy_set
@@ -56,8 +58,8 @@ def test_macos_asks_setfile_for_no_date_when_there_is_no_creation_time(
     ableton_set = timed_set(tmp_path)
     ableton_set.creation_time = None
     commands: list[list[str]] = []
-    monkeypatch.setattr(persistence.sys, "platform", "darwin")
-    monkeypatch.setattr(persistence.subprocess, "run", lambda command, **_: commands.append(command))
+    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.setattr(subprocess, "run", lambda command, **_: commands.append(command))
 
     persistence.restore_file_times(ableton_set)
     assert commands == []
@@ -67,8 +69,8 @@ def test_macos_hands_setfile_the_creation_date_it_has(tmp_path: pathlib.Path, mo
     ableton_set = timed_set(tmp_path)
     ableton_set.creation_time = CREATED
     commands: list[list[str]] = []
-    monkeypatch.setattr(persistence.sys, "platform", "darwin")
-    monkeypatch.setattr(persistence.subprocess, "run", lambda command, **_: commands.append(command))
+    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.setattr(subprocess, "run", lambda command, **_: commands.append(command))
 
     persistence.restore_file_times(ableton_set)
     assert commands == [["SetFile", "-d", persistence.format_date(CREATED), str(ableton_set.path)]]

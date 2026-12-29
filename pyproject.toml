@@ -80,11 +80,13 @@ enable_error_code = [
     "explicit-override",
     "mutable-override",
 ]
-# The project root is the only place a module name is counted from. Without
-# this, an editable install lets mypy reach the same file twice -- once through
-# the checkout and once through site-packages -- and it stops rather than guess.
+# The project root is where a module name is counted from. Without this, an
+# editable install lets mypy reach the same file twice -- once through the
+# checkout and once through site-packages -- and it stops rather than guess.
+# test/ is the one other root: pytest puts it on sys.path, so the tests import
+# conftest and each other by bare name.
 explicit_package_bases = true
-mypy_path = "."
+mypy_path = [".", "test"]
 
 [[tool.mypy.overrides]]
 module = ["colormath.*", "win32_setctime"]

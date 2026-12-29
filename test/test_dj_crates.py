@@ -18,6 +18,7 @@ from abletoolz import dj_crates
 from abletoolz.alc import AlcClip
 from abletoolz.dj_crates import (
     AsdOutcome,
+    AudioMode,
     Output,
     RunReport,
     TrackGrid,
@@ -49,11 +50,17 @@ def _write_test_wav(path: Path, *, duration_s: float, rate: int = 8000) -> None:
         wav_file.writeframes(b"\x00\x00" * nframes)
 
 
-def _make_row(**overrides: object) -> TrackGrid:
+def _make_row(
+    path: Path = Path("track.wav"),
+    *,
+    bpm: float = 120.0,
+    downbeat: float = 0.0,
+    drop: float | None = None,
+    start: float | None = None,
+    length: float | None = 10.0,
+) -> TrackGrid:
     """A TrackGrid with sane defaults, overridable per test."""
-    fields: dict[str, object] = {"path": Path("track.wav"), "bpm": 120.0, "downbeat": 0.0, "length": 10.0}
-    fields.update(overrides)
-    return TrackGrid(**fields)  # type: ignore[arg-type]  # kwargs are dynamically typed by design
+    return TrackGrid(path, bpm, downbeat, drop=drop, start=start, length=length)
 
 
 # ── Track list ───────────────────────────────────────────────────────────────
@@ -188,17 +195,17 @@ def test_sanitize_filename_strips_unsafe_chars() -> None:
 
 def test_audio_dest_extension_lossless_kept_regardless_of_format() -> None:
     """Lossless sources keep their own extension no matter what --audio-format is."""
-    assert audio_dest_extension(Path("a.wav"), "wav") == ".wav"
-    assert audio_dest_extension(Path("a.wav"), "flac") == ".wav"
-    assert audio_dest_extension(Path("a.aiff"), "wav") == ".aiff"
-    assert audio_dest_extension(Path("a.flac"), "flac") == ".flac"
-    assert audio_dest_extension(Path("a.flac"), "wav") == ".flac"
+    assert audio_dest_extension(Path("a.wav"), AudioMode.WAV) == ".wav"
+    assert audio_dest_extension(Path("a.wav"), AudioMode.FLAC) == ".wav"
+    assert audio_dest_extension(Path("a.aiff"), AudioMode.WAV) == ".aiff"
+    assert audio_dest_extension(Path("a.flac"), AudioMode.FLAC) == ".flac"
+    assert audio_dest_extension(Path("a.flac"), AudioMode.WAV) == ".flac"
 
 
 def test_audio_dest_extension_compressed_uses_audio_format() -> None:
     """Compressed sources (MP3) get the --audio-format's extension."""
-    assert audio_dest_extension(Path("a.mp3"), "wav") == ".wav"
-    assert audio_dest_extension(Path("a.mp3"), "flac") == ".flac"
+    assert audio_dest_extension(Path("a.mp3"), AudioMode.WAV) == ".wav"
+    assert audio_dest_extension(Path("a.mp3"), AudioMode.FLAC) == ".flac"
 
 
 def test_ensure_audio_cached_copies_lossless_source_idempotently(tmp_path: Path) -> None:
@@ -207,12 +214,12 @@ def test_ensure_audio_cached_copies_lossless_source_idempotently(tmp_path: Path)
     _write_test_wav(src, duration_s=1.0)
     dest = tmp_path / "cache" / "src.wav"
 
-    did_work_first = ensure_audio_cached(src, dest, "wav")
+    did_work_first = ensure_audio_cached(src, dest, AudioMode.WAV)
     assert did_work_first is True
     assert dest.read_bytes() == src.read_bytes()
 
     dest.write_bytes(b"MODIFIED")  # prove the second call doesn't touch it again
-    did_work_second = ensure_audio_cached(src, dest, "wav")
+    did_work_second = ensure_audio_cached(src, dest, AudioMode.WAV)
     assert did_work_second is False
     assert dest.read_bytes() == b"MODIFIED"
 
@@ -233,12 +240,12 @@ def test_ensure_audio_cached_transcodes_compressed_source_idempotently(
 
     monkeypatch.setattr(dj_crates, "_ffmpeg_transcode", fake_transcode)
 
-    did_work_first = ensure_audio_cached(src, dest, "wav")
+    did_work_first = ensure_audio_cached(src, dest, AudioMode.WAV)
     assert did_work_first is True
     assert calls == [(src, dest)]
     assert dest.exists()
 
-    did_work_second = ensure_audio_cached(src, dest, "wav")
+    did_work_second = ensure_audio_cached(src, dest, AudioMode.WAV)
     assert did_work_second is False
     assert calls == [(src, dest)]  # ffmpeg not invoked again
 
@@ -253,7 +260,7 @@ def test_ensure_audio_cached_never_shells_out_for_wav(tmp_path: Path, monkeypatc
     src = tmp_path / "src.wav"
     _write_test_wav(src, duration_s=0.5)
     dest = tmp_path / "dest.wav"
-    assert ensure_audio_cached(src, dest, "wav") is True
+    assert ensure_audio_cached(src, dest, AudioMode.WAV) is True
 
 
 def test_read_duration_seconds_wav_exact(tmp_path: Path) -> None:
@@ -298,7 +305,7 @@ def test_run_crate_generation_dedupes_same_clip_name(tmp_path: Path) -> None:
         crate_name="Crate",
         audio_dir=tmp_path / "Audio",
         crates_dir=tmp_path,
-        audio_mode="link",
+        audio_mode=AudioMode.LINK,
         bar_tolerance=0.02,
         dry_run=True,
     )
@@ -331,7 +338,7 @@ def test_run_crate_generation_writes_valid_alc_clips(tmp_path: Path) -> None:
         crate_name="Test Crate",
         audio_dir=audio_dir,
         crates_dir=crates_dir,
-        audio_mode="wav",
+        audio_mode=AudioMode.WAV,
         bar_tolerance=0.02,
         dry_run=False,
     )
@@ -384,7 +391,7 @@ def test_run_crate_generation_writes_valid_alc_clips(tmp_path: Path) -> None:
         crate_name="Test Crate",
         audio_dir=audio_dir,
         crates_dir=crates_dir,
-        audio_mode="wav",
+        audio_mode=AudioMode.WAV,
         bar_tolerance=0.02,
         dry_run=False,
     )
@@ -407,7 +414,7 @@ def test_run_crate_generation_no_drop_track_has_no_drop_variant(tmp_path: Path) 
         crate_name="Crate",
         audio_dir=audio_dir,
         crates_dir=crates_dir,
-        audio_mode="wav",
+        audio_mode=AudioMode.WAV,
         bar_tolerance=0.02,
         dry_run=False,
     )
@@ -435,7 +442,7 @@ def test_run_crate_generation_dry_run_writes_nothing(tmp_path: Path) -> None:
         crate_name="Crate",
         audio_dir=audio_dir,
         crates_dir=crates_dir,
-        audio_mode="wav",
+        audio_mode=AudioMode.WAV,
         bar_tolerance=0.02,
         dry_run=True,
     )
@@ -613,7 +620,7 @@ def test_run_crate_generation_link_mode_mp3_shifts_grid_by_offset(tmp_path: Path
         crate_name="Test Crate",
         audio_dir=audio_dir,
         crates_dir=crates_dir,
-        audio_mode="link",
+        audio_mode=AudioMode.LINK,
         bar_tolerance=0.02,
         dry_run=False,
     )
@@ -699,7 +706,7 @@ def _crate_with_asd(tmp_path: Path, row: TrackGrid, *, dry_run: bool = False) ->
         crate_name="Crate",
         audio_dir=crates_dir / "Audio",
         crates_dir=crates_dir,
-        audio_mode="link",
+        audio_mode=AudioMode.LINK,
         bar_tolerance=0.02,
         dry_run=dry_run,
         make=[Output.ASD],
@@ -719,8 +726,10 @@ def test_asd_carries_the_full_clip_grid_beside_a_wav(tmp_path: Path) -> None:
     asd = AsdFile.load(tmp_path / "Tune.wav.asd")
     assert asd.loads_clip_defaults
     anchor, end = asd.markers[:2]
-    assert (anchor.sec_time, anchor.beat_time) == (pytest.approx(0.25), 0.0)
-    assert (end.sec_time, end.beat_time) == (pytest.approx(10.0), pytest.approx((10.0 - 0.25) * 2))
+    assert anchor.sec_time == pytest.approx(0.25)
+    assert anchor.beat_time == 0.0
+    assert end.sec_time == pytest.approx(10.0)
+    assert end.beat_time == pytest.approx((10.0 - 0.25) * 2)
 
 
 def test_asd_beside_an_mp3_is_in_live_s_timeline(tmp_path: Path) -> None:

@@ -26,6 +26,7 @@ from xml.etree import ElementTree as ET
 import pytest
 from conftest import raw_root, skeleton_set, writable_set
 
+from abletoolz.elements import get_element
 from abletoolz.live_set import AbletonSet
 from abletoolz.live_set.devices import TrackDevices
 from abletoolz.live_set.tracks import AbletonTrack
@@ -363,8 +364,8 @@ def automate(ableton_set: AbletonSet, track_name: str, target_ids: list[str]) ->
     return envelopes
 
 
-def envelope_targets(envelopes: ET.Element) -> list[str | None]:
-    return [envelope.find("EnvelopeTarget/PointeeId").get("Value") for envelope in envelopes]  # type: ignore[union-attr]
+def envelope_targets(envelopes: ET.Element) -> list[str]:
+    return [get_element(envelope, "EnvelopeTarget.PointeeId", attribute="Value") for envelope in envelopes]
 
 
 def a_device_parameter_and_the_track_volume(ableton_set: AbletonSet, track_name: str) -> tuple[str, str]:

@@ -9,7 +9,7 @@ from contextlib import closing
 from fastcrc.crc16 import umts
 
 from abletoolz.samples import database
-from abletoolz.samples.catalog import SampleCatalog
+from abletoolz.samples.catalog import DatabaseT, SampleCatalog
 from abletoolz.samples.crc import MAX_CRC_SIZE, file_crc
 from abletoolz.samples.relink import Evidence, find
 
@@ -77,7 +77,7 @@ def test_a_stored_crc_picks_the_same_bytes_over_the_closer_folder(tmp_path: path
     for path in (near, far):
         path.parent.mkdir(parents=True)
         path.write_bytes(bytes(100))
-    records = {
+    records: DatabaseT = {
         str(near): {"name": "kick.wav", "size": 100, "crc": 1},
         str(far): {"name": "kick.wav", "size": 100, "crc": 2},
     }

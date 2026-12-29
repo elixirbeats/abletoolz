@@ -16,6 +16,7 @@ from conftest import pe_module
 from abletoolz.formats import hex_text, live_document, path_data
 from abletoolz.plugins.recovery_routes import (
     NativeBinary,
+    RecoveryEvidence,
     RecoveryRoute,
     RecoveryTarget,
     VerifiedState,
@@ -47,7 +48,7 @@ def native_route(tmp_path: Path, *, old: bool = False) -> tuple[Path, RecoveryRo
         preset_type="FBCh",
         states=(VerifiedState(sha256=hashlib.sha256(raw).hexdigest(), program_numbers=(1,)),),
         targets=(NativeBinary(file_name=binary.name, name="Native", sha256=hashlib.sha256(data).hexdigest()),),
-        state_evidence="byte_exact_bank",
+        state_evidence=RecoveryEvidence.BYTE_EXACT_BANK,
         notes="Synthetic identity and control-preservation fixture",
     )
     target = resolve_recovery_targets((route,), (binary.parent,))[0]

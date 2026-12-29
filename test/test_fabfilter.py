@@ -401,6 +401,7 @@ def test_a_translation_writes_both_halves_of_pro_q3_s_vst3(source: str, bank: Le
     assert state.version == PRO_Q3_STATE_VERSION
     assert len(state.parameters) == PRO_Q3_PARAMETERS
     assert state.tail == FABFILTER_PROCESSOR_TRAILER
+    assert written.controller is not None
     assert parse_editor_state(written.controller) == editor_state(bank.preset_name)
 
 

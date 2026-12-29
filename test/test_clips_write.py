@@ -101,7 +101,7 @@ def test_set_notes_rebuilds_one_key_track_per_pitch_sorted_by_time(tmp_path: pat
     )
     key_tracks = clip.clip_element.findall("Notes/KeyTracks/KeyTrack")
     assert [track.get("Id") for track in key_tracks] == ["0", "1"]
-    assert [track.find("MidiKey").get("Value") for track in key_tracks if track.find("MidiKey") is not None] == [
+    assert [key.get("Value") for track in key_tracks if (key := track.find("MidiKey")) is not None] == [
         "60",
         "67",
     ]
