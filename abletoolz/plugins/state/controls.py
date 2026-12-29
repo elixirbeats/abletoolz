@@ -66,7 +66,8 @@ class ParameterMap:
         for parameter in self.parameters:
             if type(parameter.index) is not int or parameter.index < 0:
                 raise StateTransformError("Parameter indices must be nonnegative integers")
-            if not isinstance(parameter.status, ParameterStatus) or type(parameter.fields) is not tuple:
+            status: object = parameter.status  # built from data files, so checked rather than trusted
+            if not isinstance(status, ParameterStatus) or type(parameter.fields) is not tuple:
                 raise StateTransformError("Parameters require explicit status and immutable bindings")
             if len({binding.field_id for binding in parameter.fields}) != len(parameter.fields):
                 raise StateTransformError("Duplicate saved-field binding")

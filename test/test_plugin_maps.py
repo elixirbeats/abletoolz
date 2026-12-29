@@ -154,6 +154,7 @@ SHIPPED = {
     ("fabfilter.timeless-2", "fabfilter.timeless-3"),
     ("fabfilter.volcano-2", "fabfilter.volcano-3"),
     ("izotope.ozone-8-elements", "izotope.ozone-9"),
+    ("izotope.stutter-edit-1", "izotope.stutter-edit-2"),
     ("izotope.trash1", "izotope.trash2"),
     ("korg.legacy-cell", "arturia.korg-ms-20-v"),
     ("korg.ms-20", "arturia.korg-ms-20-v"),

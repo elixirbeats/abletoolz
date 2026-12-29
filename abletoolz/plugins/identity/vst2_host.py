@@ -30,7 +30,7 @@ _HostCallback = CFUNCTYPE(c_ssize_t, c_void_p, c_int32, c_int32, c_ssize_t, c_vo
 
 
 class _AEffect(Structure):
-    _fields_ = [
+    _fields_ = [  # type: ignore[mutable-override]  # ctypes declares a structure by assigning _fields_ a list
         ("magic", c_int32),
         ("dispatcher", c_void_p),
         ("process", c_void_p),
@@ -71,36 +71,38 @@ def read_record(path: pathlib.Path) -> dict[str, int]:
     """What the VST2 at ``path`` reports about itself, by the field names Live writes."""
     if sys.platform != "win32":
         raise OSError("reading a VST2's own record is only implemented on Windows")
-    library = ctypes.WinDLL(str(path))
-    entry = getattr(library, "VSTPluginMain", None) or getattr(library, "main", None)
-    if entry is None:
-        raise LookupError(f"{path.name} exports no VST2 entry point")
-    entry.restype = POINTER(_AEffect)
-    entry.argtypes = [_HostCallback]
-    pointer = entry(_host)
-    if not pointer:
-        raise RuntimeError(f"{path.name} returned no plugin")
-    effect = pointer.contents
-    if effect.magic != _MAGIC:
-        raise RuntimeError(f"{path.name} returned something that is not a VST2 plugin")
-    dispatch = _Dispatcher(effect.dispatcher)
-    dispatch(pointer, _EFF_OPEN, 0, 0, None, 0.0)
-    return {
-        "UniqueId": effect.unique_id,
-        "Inputs": effect.num_inputs,
-        "Outputs": effect.num_outputs,
-        "NumberOfParameters": effect.num_params,
-        "NumberOfPrograms": effect.num_programs,
-        "Flags": effect.flags,
-        "Version": effect.version,
-        "VstVersion": dispatch(pointer, _EFF_GET_VST_VERSION, 0, 0, None, 0.0),
-        "Category": dispatch(pointer, _EFF_GET_PLUG_CATEGORY, 0, 0, None, 0.0),
-    }
+    else:  # mypy checks the rest for that platform only
+        library = ctypes.WinDLL(str(path))
+        entry = getattr(library, "VSTPluginMain", None) or getattr(library, "main", None)
+        if entry is None:
+            raise LookupError(f"{path.name} exports no VST2 entry point")
+        entry.restype = POINTER(_AEffect)
+        entry.argtypes = [_HostCallback]
+        pointer = entry(_host)
+        if not pointer:
+            raise RuntimeError(f"{path.name} returned no plugin")
+        effect = pointer.contents
+        if effect.magic != _MAGIC:
+            raise RuntimeError(f"{path.name} returned something that is not a VST2 plugin")
+        dispatch = _Dispatcher(effect.dispatcher)
+        dispatch(pointer, _EFF_OPEN, 0, 0, None, 0.0)
+        return {
+            "UniqueId": effect.unique_id,
+            "Inputs": effect.num_inputs,
+            "Outputs": effect.num_outputs,
+            "NumberOfParameters": effect.num_params,
+            "NumberOfPrograms": effect.num_programs,
+            "Flags": effect.flags,
+            "Version": effect.version,
+            "VstVersion": dispatch(pointer, _EFF_GET_VST_VERSION, 0, 0, None, 0.0),
+            "Category": dispatch(pointer, _EFF_GET_PLUG_CATEGORY, 0, 0, None, 0.0),
+        }
 
 
 if __name__ == "__main__":
     print(json.dumps(read_record(pathlib.Path(sys.argv[1]))), flush=True)
     # A plugin can hang in its DLL detach, which even os._exit runs; the answer is out, so skip it.
-    kernel32 = ctypes.WinDLL("kernel32")
-    kernel32.GetCurrentProcess.restype = c_void_p
-    kernel32.TerminateProcess(c_void_p(kernel32.GetCurrentProcess()), 0)
+    if sys.platform == "win32":
+        kernel32 = ctypes.WinDLL("kernel32")
+        kernel32.GetCurrentProcess.restype = c_void_p
+        kernel32.TerminateProcess(c_void_p(kernel32.GetCurrentProcess()), 0)

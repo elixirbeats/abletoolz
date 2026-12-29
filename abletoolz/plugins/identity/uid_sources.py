@@ -94,7 +94,7 @@ import pathlib
 import re
 import sqlite3
 from collections.abc import Iterable, Mapping
-from typing import cast
+from typing import cast, override
 
 import pydantic
 
@@ -344,6 +344,7 @@ class UidDisagreement:
     loser: str
     losing_fields: UidFields
 
+    @override
     def __str__(self) -> str:
         return f"{self.name}: {self.winner} says {self.winning_fields}, {self.loser} says {self.losing_fields}"
 

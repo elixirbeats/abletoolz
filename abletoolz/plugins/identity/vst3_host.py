@@ -3,7 +3,8 @@
 Just enough of a VST3 host to read that list: load the module, take its
 factory, create the audio class with the class id a set stores, get its edit
 controller, and ask ``IEditController`` for every parameter's id, title, step
-count, flags and range in the plugin's own units. Windows only, over ctypes.
+count, flags and range in the plugin's own units. Windows and macOS, over
+ctypes.
 
 It runs as its own process -- ``python -m abletoolz.plugins.identity.vst3_host
 MODULE F0 F1 F2 F3`` prints the list as JSON -- because a third-party binary
@@ -24,18 +25,46 @@ import struct
 import sys
 import uuid
 from collections.abc import Callable
-from ctypes import POINTER, byref, c_char, c_double, c_int32, c_ubyte, c_uint32, c_void_p, c_wchar
+from ctypes import (
+    POINTER,
+    byref,
+    c_bool,
+    c_char,
+    c_char_p,
+    c_double,
+    c_int32,
+    c_long,
+    c_ubyte,
+    c_uint16,
+    c_uint32,
+    c_void_p,
+    c_wchar,
+)
 from typing import Any
 
 _RESULT = c_int32  # tresult: 0 is kResultOk
 _TUID = c_char * 16
-# Elsewhere only so the module imports: on 64-bit the two calling conventions are one.
-_FUNCTYPE = ctypes.WINFUNCTYPE if sys.platform == "win32" else ctypes.CFUNCTYPE
+# On Windows VST3 is COM-compatible (little-endian GUIDs, UTF-16 wchar_t); on
+# macOS/Linux TUIDs are big-endian and TChar is 16-bit UTF-16 (not 32-bit wchar_t).
+if sys.platform == "win32":
+    _FUNCTYPE = ctypes.WINFUNCTYPE
+    _STRING128 = c_wchar * 128
+else:
+    _FUNCTYPE = ctypes.CFUNCTYPE
+    _STRING128 = c_uint16 * 128
 
 
 def _iid(text: str) -> bytes:
-    """An interface id as Windows lays it out: the GUID's little-endian bytes."""
-    return uuid.UUID(text).bytes_le
+    """An interface id in this platform's VST3 TUID byte order."""
+    parsed = uuid.UUID(text)
+    return parsed.bytes_le if sys.platform == "win32" else parsed.bytes
+
+
+def _decode_string128(field: str | ctypes.Array[c_uint16]) -> str:
+    """A ``String128`` field as text: ctypes decodes a Windows wchar_t array, elsewhere it holds UTF-16 code units."""
+    if isinstance(field, str):
+        return field
+    return bytes(field).decode("utf-16-le").split("\x00", 1)[0]
 
 
 _IID_I_COMPONENT = _iid("E831FF31-F2D5-4301-928E-BBEE25697802")
@@ -60,15 +89,20 @@ FLAG_NAMES = {
 
 class _ClassInfo(ctypes.Structure):
     # Raw bytes, not c_char: a c_char array reads only up to its first NUL, and class ids hold them.
-    _fields_ = [("cid", c_ubyte * 16), ("cardinality", c_int32), ("category", c_char * 32), ("name", c_char * 64)]
+    _fields_ = [  # type: ignore[mutable-override]  # ctypes declares a structure by assigning _fields_ a list
+        ("cid", c_ubyte * 16),
+        ("cardinality", c_int32),
+        ("category", c_char * 32),
+        ("name", c_char * 64),
+    ]
 
 
 class _ParameterInfo(ctypes.Structure):
-    _fields_ = [
+    _fields_ = [  # type: ignore[mutable-override]  # ctypes declares a structure by assigning _fields_ a list
         ("id", c_uint32),
-        ("title", c_wchar * 128),
-        ("short_title", c_wchar * 128),
-        ("units", c_wchar * 128),
+        ("title", _STRING128),
+        ("short_title", _STRING128),
+        ("units", _STRING128),
         ("step_count", c_int32),
         ("default_normalized", c_double),
         ("unit_id", c_int32),
@@ -87,16 +121,24 @@ def _method(obj: c_void_p, index: int, restype: Any, *argtypes: Any) -> Callable
 # IHostApplication that names itself and creates nothing.
 _QUERY = _FUNCTYPE(_RESULT, c_void_p, _TUID, POINTER(c_void_p))
 _COUNT = _FUNCTYPE(c_uint32, c_void_p)
-_NAME = _FUNCTYPE(_RESULT, c_void_p, POINTER(c_wchar * 128))
+_NAME = _FUNCTYPE(_RESULT, c_void_p, POINTER(_STRING128))
 _CREATE = _FUNCTYPE(_RESULT, c_void_p, _TUID, _TUID, POINTER(c_void_p))
 
 
 class _HostTable(ctypes.Structure):
-    _fields_ = [("query", _QUERY), ("add_ref", _COUNT), ("release", _COUNT), ("name", _NAME), ("create", _CREATE)]
+    _fields_ = [  # type: ignore[mutable-override]  # ctypes declares a structure by assigning _fields_ a list
+        ("query", _QUERY),
+        ("add_ref", _COUNT),
+        ("release", _COUNT),
+        ("name", _NAME),
+        ("create", _CREATE),
+    ]
 
 
 class _Host(ctypes.Structure):
-    _fields_ = [("table", POINTER(_HostTable))]
+    _fields_ = [  # type: ignore[mutable-override]  # ctypes declares a structure by assigning _fields_ a list
+        ("table", POINTER(_HostTable)),
+    ]
 
 
 def _query(this: int, iid: Any, out: Any) -> int:
@@ -108,7 +150,11 @@ def _query(this: int, iid: Any, out: Any) -> int:
 
 
 def _host_name(this: int, out: Any) -> int:
-    out.contents.value = "abletoolz"
+    if sys.platform == "win32":
+        out.contents.value = "abletoolz"
+    else:
+        encoded = "abletoolz\x00".encode("utf-16-le")
+        ctypes.memmove(out, encoded, len(encoded))
     return 0
 
 
@@ -146,21 +192,52 @@ def class_id(uid_fields: tuple[int, int, int, int]) -> bytes:
 
 
 def _module_file(path: pathlib.Path) -> pathlib.Path:
-    """The binary inside a ``.vst3``: the file itself, or the bundle's x86_64-win binary."""
+    """The binary inside a ``.vst3``: the file itself, or the bundle's platform binary."""
     if path.is_file():
         return path
-    binaries = path / "Contents" / "x86_64-win"
-    inner = binaries / path.name
-    return inner if inner.exists() else next(binaries.glob("*.vst3"))
+    if sys.platform == "darwin":
+        binaries = path / "Contents" / "MacOS"
+        inner = binaries / path.stem
+        return inner if inner.exists() else next(binaries.iterdir())
+    else:
+        binaries = path / "Contents" / "x86_64-win"
+        inner = binaries / path.name
+        return inner if inner.exists() else next(binaries.glob("*.vst3"))
 
 
-def read_parameters(path: pathlib.Path, uid_fields: tuple[int, int, int, int]) -> list[dict[str, object]]:
-    """Every parameter of the class ``uid_fields`` names in the module at ``path``, in the plugin's order."""
-    if sys.platform != "win32":
-        raise OSError("reading a VST3's parameters is only implemented on Windows")
-    library = ctypes.WinDLL(str(_module_file(path)))
-    if hasattr(library, "InitDll"):
-        library.InitDll()
+def _load_library(path: pathlib.Path) -> ctypes.CDLL:
+    """The module's binary, loaded and initialized the way this platform's VST3 hosts do."""
+    binary = _module_file(path)
+    if sys.platform == "win32":
+        library = ctypes.WinDLL(str(binary))
+        if hasattr(library, "InitDll"):
+            library.InitDll()
+        return library
+    elif sys.platform == "darwin":
+        cf = ctypes.CDLL("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")
+        cf.CFURLCreateFromFileSystemRepresentation.restype = c_void_p
+        cf.CFURLCreateFromFileSystemRepresentation.argtypes = [c_void_p, c_char_p, c_long, c_bool]
+        cf.CFBundleCreate.restype = c_void_p
+        cf.CFBundleCreate.argtypes = [c_void_p, c_void_p]
+        raw_path = str(path).encode("utf-8")
+        url = cf.CFURLCreateFromFileSystemRepresentation(None, raw_path, len(raw_path), True)
+        bundle = cf.CFBundleCreate(None, url)
+        if bundle is None:
+            raise OSError(f"{path.name} is not a bundle macOS can open")
+        library = ctypes.CDLL(str(binary))
+        if hasattr(library, "bundleEntry"):
+            library.bundleEntry.argtypes = [c_void_p]
+            library.bundleEntry.restype = c_bool
+            if not library.bundleEntry(bundle):
+                raise OSError(f"{path.name} would not initialize")
+        return library
+    else:
+        raise OSError("reading a VST3's parameters is only implemented on Windows and macOS")
+
+
+def _controller(path: pathlib.Path, uid_fields: tuple[int, int, int, int]) -> c_void_p:
+    """The edit controller of the class ``uid_fields`` names in the module at ``path``, initialized."""
+    library = _load_library(path)
     get_factory = library.GetPluginFactory
     get_factory.restype = c_void_p
     factory = c_void_p(get_factory())
@@ -168,7 +245,7 @@ def read_parameters(path: pathlib.Path, uid_fields: tuple[int, int, int, int]) -
     class_info = _method(factory, 5, _RESULT, c_int32, POINTER(_ClassInfo))
     create = _method(factory, 6, _RESULT, _TUID, _TUID, POINTER(c_void_p))
 
-    wanted = class_id(uid_fields)
+    wanted = class_id(uid_fields) if sys.platform == "win32" else struct.pack(">iiii", *uid_fields)
     for index in range(count_classes()):
         info = _ClassInfo()
         class_info(index, byref(info))
@@ -192,7 +269,12 @@ def read_parameters(path: pathlib.Path, uid_fields: tuple[int, int, int, int]) -
             raise RuntimeError(f"{path.name} would not create its edit controller")
         _method(controller, 3, _RESULT, c_void_p)(ctypes.addressof(_HOST))
         _connect(component, controller)
+    return controller
 
+
+def read_parameters(path: pathlib.Path, uid_fields: tuple[int, int, int, int]) -> list[dict[str, object]]:
+    """Every parameter of the class ``uid_fields`` names in the module at ``path``, in the plugin's order."""
+    controller = _controller(path, uid_fields)
     count = _method(controller, 8, c_int32)
     parameter_info = _method(controller, 9, _RESULT, c_int32, POINTER(_ParameterInfo))
     to_plain = _method(controller, 12, c_double, c_uint32, c_double)  # normalizedParamToPlain
@@ -203,7 +285,7 @@ def read_parameters(path: pathlib.Path, uid_fields: tuple[int, int, int, int]) -
         parameters.append(
             {
                 "id": parameter.id,
-                "title": parameter.title,
+                "title": _decode_string128(parameter.title),
                 "steps": parameter.step_count,
                 "flags": [name for bit, name in FLAG_NAMES.items() if parameter.flags & bit],
                 "minimum": to_plain(parameter.id, 0.0),
@@ -214,10 +296,24 @@ def read_parameters(path: pathlib.Path, uid_fields: tuple[int, int, int, int]) -
     return parameters
 
 
+def plain_values(
+    path: pathlib.Path, uid_fields: tuple[int, int, int, int], values: dict[int, list[float]]
+) -> dict[int, list[float]]:
+    """``values``, normalized values by parameter id, in the plugin's own units: what Live stores a VST3's in."""
+    to_plain = _method(_controller(path, uid_fields), 12, c_double, c_uint32, c_double)  # normalizedParamToPlain
+    return {parameter: [to_plain(parameter, value) for value in listed] for parameter, listed in values.items()}
+
+
 if __name__ == "__main__":
-    fields = (int(sys.argv[2]), int(sys.argv[3]), int(sys.argv[4]), int(sys.argv[5]))
-    print(json.dumps(read_parameters(pathlib.Path(sys.argv[1]), fields)), flush=True)
+    # MODULE F0 F1 F2 F3 lists the parameters; with "plain" after, converts the {id: [normalized]} read from stdin.
+    module, fields = pathlib.Path(sys.argv[1]), (int(sys.argv[2]), int(sys.argv[3]), int(sys.argv[4]), int(sys.argv[5]))
+    if sys.argv[6:] == ["plain"]:
+        asked = {int(key): [float(v) for v in listed] for key, listed in json.load(sys.stdin).items()}
+        print(json.dumps(plain_values(module, fields, asked)), flush=True)
+    else:
+        print(json.dumps(read_parameters(module, fields)), flush=True)
     # Some plugins (Prophet-5 V) hang in their DLL detach, which even os._exit runs; the answer is out, so skip it.
-    kernel32 = ctypes.WinDLL("kernel32")
-    kernel32.GetCurrentProcess.restype = c_void_p
-    kernel32.TerminateProcess(c_void_p(kernel32.GetCurrentProcess()), 0)
+    if sys.platform == "win32":
+        kernel32 = ctypes.WinDLL("kernel32")
+        kernel32.GetCurrentProcess.restype = c_void_p
+        kernel32.TerminateProcess(c_void_p(kernel32.GetCurrentProcess()), 0)

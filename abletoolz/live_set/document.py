@@ -3,7 +3,7 @@
 import functools
 import logging
 import pathlib
-from typing import Self
+from typing import Self, override
 from xml.etree import ElementTree as ET
 
 from abletoolz.errors import SetError
@@ -112,11 +112,10 @@ class AbletonSet:
         """Callable accessor: ``set.describe(level)`` -- see ``describe.Describe``."""
         return Describe(self)
 
+    @override
     def __eq__(self, o: object) -> bool:
         """Compare two sets."""
-        if self.root is None:
-            return False
-        if not isinstance(o, AbletonSet) or o.root is None:
+        if not isinstance(o, AbletonSet):
             return False
         return elements_equal(self.root, o.root)
 

@@ -5,7 +5,7 @@ from __future__ import annotations
 import dataclasses
 import logging
 import math
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, override
 from xml.etree import ElementTree as ET
 
 from abletoolz.elements import get_element
@@ -39,6 +39,7 @@ class Meter:
         """Beats in one bar; Live's beat is a quarter note in every meter."""
         return self.numerator * 4 / self.denominator
 
+    @override
     def __str__(self) -> str:
         return f"{self.numerator}/{self.denominator}"
 

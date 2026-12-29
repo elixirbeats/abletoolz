@@ -13,7 +13,14 @@ from abletoolz.plugins.identity.ids import AuIdentifier, Identity, PluginKind, S
 from abletoolz.plugins.identity.mapping import best_match
 from abletoolz.plugins.identity.plugin_db import PluginDatabase, PluginEntry, load_plugin_db
 from abletoolz.plugins.identity.vst2_records import Vst2Source, no_vst2_records, record_source
-from abletoolz.plugins.identity.vst3_parameters import ParameterSource, no_parameters, parameter_source
+from abletoolz.plugins.identity.vst3_parameters import (
+    ParameterSource,
+    PlainValues,
+    no_parameters,
+    no_plain_values,
+    parameter_source,
+    plain_values,
+)
 from abletoolz.plugins.loadable import oracle
 from abletoolz.plugins.plan.evidence import known_state
 from abletoolz.plugins.recovery_routes import RecoveryTarget
@@ -40,6 +47,7 @@ class Machine:
     to another company's plugin; without them every vendor is unknown.
     ``parameters`` reads an installed VST3's parameters, for a device carrying
     Live's own list of them; without it no such device can change format.
+    ``plain_values`` converts a VST3's automation values with the installed plugin.
     """
 
     vst2: tuple[InstalledVst2, ...]
@@ -49,6 +57,7 @@ class Machine:
     recovery: tuple[RecoveryTarget, ...] = ()
     entries: tuple[PluginEntry, ...] = ()
     parameters: ParameterSource = no_parameters
+    plain_values: PlainValues = no_plain_values
     vst2_records: Vst2Source = no_vst2_records
 
     @classmethod
@@ -66,6 +75,7 @@ class Machine:
             loadable=loads,
             au=loads.registered,
             parameters=parameter_source(database, locations.vst3_parameters),
+            plain_values=plain_values(database, locations.vst3_parameters),
             vst2_records_cache=locations.vst2_records,
         )
 
@@ -78,6 +88,7 @@ class Machine:
         loadable: Callable[[ET.Element], bool],
         au: Callable[[AuIdentifier], bool],
         parameters: ParameterSource = no_parameters,
+        plain_values: PlainValues = no_plain_values,
         vst2_records_cache: pathlib.Path | None = None,
     ) -> Machine:
         """The machine ``database`` describes, with these recovery routes and answers to loading."""
@@ -99,6 +110,7 @@ class Machine:
             recovery=routes,
             entries=database.installed(PluginKind.VST) + database.installed(PluginKind.VST3),
             parameters=parameters,
+            plain_values=plain_values,
             vst2_records=no_vst2_records
             if vst2_records_cache is None
             else record_source(((entry.unique_id, entry.path) for entry in vst2), vst2_records_cache),

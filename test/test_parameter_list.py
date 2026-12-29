@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import struct
+from collections.abc import Mapping, Sequence
 from xml.etree import ElementTree as ET
 
 import pytest
@@ -16,7 +17,13 @@ from abletoolz.plugins.container.rewritable import control_losses
 from abletoolz.plugins.conversion import as_format, write
 from abletoolz.plugins.identity.ids import PluginKind
 from abletoolz.plugins.identity.vst3_host import class_id
-from abletoolz.plugins.identity.vst3_parameters import ParameterSource, Vst3Parameter, live_list, no_parameters
+from abletoolz.plugins.identity.vst3_parameters import (
+    ParameterSource,
+    Vst3Parameter,
+    live_list,
+    no_parameters,
+    no_plain_values,
+)
 from abletoolz.plugins.state.all_plugins import CATALOG
 from abletoolz.plugins.state.errors import StateTransformError
 from abletoolz.plugins.state.fxbk import LegacyBank
@@ -85,26 +92,6 @@ def test_only_a_list_someone_arranged_is_a_loss(listed: int, visual_offset: int,
     """Slot ``i`` naming parameter ``i`` at position ``i`` is the list nobody chose; anything else is a choice."""
     _root, device = pro_c_2_device(listed, visual_offset=visual_offset)
     assert control_losses(device) == losses
-
-
-def test_converting_removes_the_automation_pointing_at_the_device_and_says_so() -> None:
-    """Another format numbers the controls differently, so a lane left behind would drive the wrong control."""
-    root, device = pro_c_2_device(PRO_C_2_PARAMETERS)
-    target = slots(device)[1].find("ParameterValue/AutomationTarget")
-    assert target is not None
-    envelopes = ET.SubElement(root, "Envelopes")
-    envelope = ET.SubElement(envelopes, "AutomationEnvelope")
-    ET.SubElement(ET.SubElement(envelope, "EnvelopeTarget"), "PointeeId", Value=target.attrib["Id"])
-    assert device.ordinal is not None
-    device = PluginDevices(root)[device.ordinal]
-
-    answer = as_format(device, pro_c_2(), PluginKind.VST3, parameters=installed)
-    assert any("automation and clip envelopes removed" in warning for warning in answer.warnings)
-    write(device, answer)
-
-    pointed_at = {pointee.get("Value") for pointee in root.iter("PointeeId")}
-    assert target.attrib["Id"] not in pointed_at
-    assert device.owner is not None and device.owner.find("PluginDesc/Vst3PluginInfo") is not None
 
 
 VST3_LIST = (
@@ -202,3 +189,189 @@ def test_a_slot_missing_what_live_always_writes_leaves_the_device_untouched() ->
     with pytest.raises(StateTransformError, match="no slot layout"):
         as_pro_c_2_vst3(device, installed)
     assert ET.tostring(device.owner) == before
+
+
+# -- keeping the controls something uses --------------------------------------
+
+
+def automate(
+    root: ET.Element, device: PluginDevice, position: int, values: Sequence[float], *, modulation: bool = False
+) -> str:
+    """An arrangement envelope over slot ``position`` with ``values``, or a clip's modulation envelope; answers
+    the slot's target id it points at."""
+    kind = "ModulationTarget" if modulation else "AutomationTarget"
+    target = get_element(slots(device)[position], f"ParameterValue.{kind}").attrib["Id"]
+    envelope = ET.SubElement(ET.SubElement(root, "Envelopes"), "ClipEnvelope" if modulation else "AutomationEnvelope")
+    ET.SubElement(ET.SubElement(envelope, "EnvelopeTarget"), "PointeeId", Value=target)
+    events = ET.SubElement(ET.SubElement(envelope, "Automation"), "Events")
+    for time, value in enumerate(values):
+        ET.SubElement(events, "FloatEvent", Time=str(time), Value=str(value))
+    return target
+
+
+def named(device: PluginDevice, names: Mapping[int, str]) -> PluginDevice:
+    """``device`` with these slots renamed, read again so its controls read as they are now."""
+    for position, name in names.items():
+        get_element(slots(device)[position], "ParameterName").set("Value", name)
+    assert device.document is not None and device.ordinal is not None
+    return PluginDevices(device.document.root)[device.ordinal]
+
+
+def in_decibels(uid_fields: tuple[int, int, int, int], values: Mapping[int, Sequence[float]]) -> dict[int, list[float]]:
+    """A VST3 that works in -60 to 0, as the plugin would convert from 0 to 1."""
+    return {parameter: [value * 60 - 60 for value in listed] for parameter, listed in values.items()}
+
+
+def events(root: ET.Element, target: str) -> list[str]:
+    return [
+        event.get("Value", "")
+        for envelope in root.iter()
+        if envelope.tag in ("AutomationEnvelope", "ClipEnvelope")
+        and get_element(envelope, "EnvelopeTarget.PointeeId", attribute="Value") == target
+        for event in envelope.iter("FloatEvent")
+    ]
+
+
+def test_automation_moves_with_its_control_into_the_list_live_makes_converted_by_the_plugin() -> None:
+    """The VST3 lists Threshold second; slot 6 named it, so slot 2 takes its target, its mapping and its values."""
+    root, device = pro_c_2_device(PRO_C_2_PARAMETERS)
+    target = automate(root, device, 5, (0.0, 0.5, 1.0))
+    ET.SubElement(get_element(slots(device)[5], "ParameterValue"), "KeyMidi")
+    device = named(device, {5: "Threshold"})
+    ids_before = sorted(get_element(slot, "ParameterValue.AutomationTarget").attrib["Id"] for slot in slots(device))
+
+    answer = as_format(device, pro_c_2(), PluginKind.VST3, parameters=installed, plain_values=in_decibels)
+    assert answer.warnings == ()
+    write(device, answer)
+
+    after = slots(device)
+    assert get_element(after[1], "ParameterValue.AutomationTarget").attrib["Id"] == target
+    assert get_element(after[1], "ParameterName", attribute="Value") == "Threshold"
+    assert after[1].find("ParameterValue/KeyMidi") is not None
+    assert [
+        get_element(after[1], f"ParameterValue.MidiControllerRange.{end}", attribute="Value") for end in ("Min", "Max")
+    ] == ["-60", "0"]
+    assert events(root, target) == ["-60", "-30", "0"]
+    assert sorted(get_element(slot, "ParameterValue.AutomationTarget").attrib["Id"] for slot in after) == ids_before
+
+
+def test_automation_of_a_control_the_vst3_neither_names_nor_numbers_is_removed_and_said() -> None:
+    root, device = pro_c_2_device(PRO_C_2_PARAMETERS)
+    target = automate(root, device, 3, (0.5,))
+    device = named(device, {})
+
+    answer = as_format(device, pro_c_2(), PluginKind.VST3, parameters=installed, plain_values=in_decibels)
+    assert answer.warnings == (
+        "the automation and mappings of VST2 parameter 3 removed: the VST3 has no one control of that name",
+    )
+    write(device, answer)
+    assert target not in {pointee.get("Value") for pointee in root.iter("PointeeId")}
+
+
+def test_a_device_with_nothing_to_compare_goes_by_how_its_plugin_is_measured_to_number_controls() -> None:
+    """No slot names a VST3 parameter, so Pro-C 2's measured numbering finds slot 1 as Threshold."""
+    root, device = pro_c_2_device(PRO_C_2_PARAMETERS)
+    target = automate(root, device, 1, (0.5,))
+    device = named(device, {})
+
+    answer = as_format(device, pro_c_2(), PluginKind.VST3, parameters=installed, plain_values=in_decibels)
+    assert answer.warnings == ()
+    write(device, answer)
+    assert events(root, target) == ["-30"]
+
+
+def test_a_list_arranged_in_live_keeps_its_order_and_loses_only_what_the_vst3_does_not_name() -> None:
+    _root, device = pro_c_2_device(3, visual_offset=1)
+    device = named(device, {0: "Threshold", 2: "Style"})
+
+    answer = as_format(device, pro_c_2(), PluginKind.VST3, parameters=installed, plain_values=in_decibels)
+    assert answer.warnings == (
+        "VST2 parameter 1 left the list of its controls arranged in Live: the VST3 has no one control so named",
+    )
+    write(device, answer)
+    after = slots(device)
+    kept = [
+        (get_element(slot, "ParameterId", attribute="Value"), get_element(slot, "VisualIndex", attribute="Value"))
+        for slot in after[:3]
+    ]
+    assert kept == [("1", "1"), ("-1", str(UNASSIGNED_VISUAL_INDEX)), ("0", "3")]
+    assert get_element(after[0], "ParameterValue.MidiControllerRange.Min", attribute="Value") == "-60"
+
+
+def test_values_the_plugin_will_not_convert_leave_the_device_untouched() -> None:
+    root, device = pro_c_2_device(PRO_C_2_PARAMETERS)
+    automate(root, device, 1, (0.5,))
+    device = named(device, {1: "Threshold"})
+    answer = as_format(device, pro_c_2(), PluginKind.VST3, parameters=installed, plain_values=no_plain_values)
+    before = ET.tostring(root)
+    with pytest.raises(ValueError, match="convert automation values"):
+        write(device, answer)
+    assert ET.tostring(root) == before
+
+
+def test_clip_modulation_stays_unchanged_on_a_control_the_vst3_scales_evenly() -> None:
+    """Live stores modulation as a fraction of the control's range, which an even scale leaves meaning the same."""
+    root, device = pro_c_2_device(PRO_C_2_PARAMETERS)
+    target = automate(root, device, 5, (-0.5, 0.25), modulation=True)
+    device = named(device, {5: "Threshold"})
+
+    answer = as_format(device, pro_c_2(), PluginKind.VST3, parameters=installed, plain_values=in_decibels)
+    assert answer.warnings == ()
+    write(device, answer)
+    assert get_element(slots(device)[1], "ParameterValue.ModulationTarget").attrib["Id"] == target
+    assert events(root, target) == ["-0.5", "0.25"]
+
+
+def in_hertz(uid_fields: tuple[int, int, int, int], values: Mapping[int, Sequence[float]]) -> dict[int, list[float]]:
+    """A VST3 whose cutoff rises from 20 Hz to 20 kHz along a curve."""
+    return {parameter: [20 * 1000**value for value in listed] for parameter, listed in values.items()}
+
+
+def test_clip_modulation_on_a_control_the_vst3_scales_along_a_curve_is_removed_and_said() -> None:
+    root, device = pro_c_2_device(PRO_C_2_PARAMETERS)
+    target = automate(root, device, 5, (0.5,), modulation=True)
+    device = named(device, {5: "Threshold"})
+
+    answer = as_format(device, pro_c_2(), PluginKind.VST3, parameters=installed, plain_values=in_hertz)
+    assert answer.warnings == ("the clip modulation of Threshold removed: the VST3 does not scale it evenly",)
+    write(device, answer)
+    assert target not in {pointee.get("Value") for pointee in root.iter("PointeeId")}
+
+
+def test_a_control_renamed_in_the_patch_is_found_by_its_number_when_the_device_numbers_as_the_vst3_does() -> None:
+    """Threshold sits at its VST3 id, so slot 1 renamed BP FILTER, as a Serum macro is, is still parameter 0."""
+    root, device = pro_c_2_device(PRO_C_2_PARAMETERS)
+    target = automate(root, device, 0, (0.5,))
+    device = named(device, {0: "BP FILTER", 1: "Threshold"})
+
+    answer = as_format(device, pro_c_2(), PluginKind.VST3, parameters=installed, plain_values=in_decibels)
+    assert answer.warnings == ()
+    write(device, answer)
+    (slot,) = [
+        slot for slot in slots(device) if get_element(slot, "ParameterValue.AutomationTarget").attrib["Id"] == target
+    ]
+    assert get_element(slot, "ParameterName", attribute="Value") == "Style"
+
+
+def test_a_renamed_control_is_removed_when_the_device_numbers_its_controls_unlike_the_vst3() -> None:
+    root, device = pro_c_2_device(PRO_C_2_PARAMETERS)
+    automate(root, device, 0, (0.5,))
+    device = named(device, {0: "BP FILTER", 5: "Threshold"})
+
+    answer = as_format(device, pro_c_2(), PluginKind.VST3, parameters=installed, plain_values=in_decibels)
+    assert answer.warnings == (
+        "the automation and mappings of BP FILTER removed: the VST3 has no one control of that name",
+    )
+
+
+def test_a_slot_naming_nothing_says_nothing_about_how_the_device_numbers_its_controls() -> None:
+    """Live leaves an unassigned slot its last name; only slots naming a parameter count as evidence."""
+    root, device = pro_c_2_device(1, visual_offset=1)
+    target = automate(root, device, 0, (0.5,))
+    get_element(slots(device)[0], "ParameterId").set("Value", "1")
+    device = named(device, {0: "BP FILTER", 5: "Threshold"})
+
+    answer = as_format(device, pro_c_2(), PluginKind.VST3, parameters=installed, plain_values=in_decibels)
+    assert answer.warnings == ()
+    write(device, answer)
+    assert events(root, target) == ["-30"]

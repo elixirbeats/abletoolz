@@ -12,16 +12,27 @@ import math
 import pathlib
 import re
 import struct
+import sys
 import zlib
+from collections.abc import Mapping, Sequence
 from typing import Any
+from xml.etree import ElementTree as ET
 
 import cbor2
 import pytest
+from conftest import serum_as, skeleton
 
+from abletoolz.elements import get_element
+from abletoolz.plugins.container.device import PluginDevice, PluginDevices
+from abletoolz.plugins.conversion import as_plugin, write
 from abletoolz.plugins.converters import serum as conversion
+from abletoolz.plugins.identity.ids import PluginKind
+from abletoolz.plugins.identity.vst3_host import plain_values as host_plain
+from abletoolz.plugins.identity.vst3_host import read_parameters as host_read
+from abletoolz.plugins.identity.vst3_parameters import Vst3Parameter
 from abletoolz.plugins.state.all_plugins import CATALOG
 from abletoolz.plugins.state.errors import StateTransformError
-from abletoolz.plugins.state.xfer import SerumChunk, XferJson
+from abletoolz.plugins.state.xfer import SERUM_2_VST3, SERUM_FX_ID_VALUE, SerumChunk, XferJson
 
 FIXTURES = pathlib.Path(__file__).parent / "state_fixtures"
 INIT = (FIXTURES / "serum" / "serum-init.chunk").read_bytes()
@@ -447,3 +458,239 @@ def test_called_strictly_what_is_not_carried_is_refused() -> None:
 def test_a_plan_reaches_serum_2_through_the_converter() -> None:
     found = CATALOG.converter("xfer.serum", "xfer.serum-2")
     assert found is not None and found.measured.annotation == "state: re-encode (hosted 2026-10-29)"
+
+
+# -- Serum 1 -> Serum 2 automation, clip envelopes and mappings ----------------------
+
+
+_S2_PARAMS = (
+    Vst3Parameter(0, "Main Vol", 0, frozenset({"can_automate"}), 0.0, 1.0, 0.5),
+    Vst3Parameter(7, "Pitch Bend", 0, frozenset({"can_automate"}), 0.0, 1.0, 0.5),
+    Vst3Parameter(1000024, "A Unison", 15, frozenset({"can_automate"}), 1.0, 16.0, 1.0),
+    Vst3Parameter(1000028, "A Uni Width", 0, frozenset({"can_automate"}), -100.0, 100.0, 100.0),
+    Vst3Parameter(1001006, "B Coarse Pitch", 0, frozenset({"can_automate"}), -64.0, 64.0, 0.0),
+    Vst3Parameter(2000000, "Filter 1 On", 1, frozenset({"can_automate"}), 0.0, 1.0, 0.0),
+    Vst3Parameter(2000002, "Filter 1 Type", 107, frozenset({"can_automate"}), 0.0, 107.0, 0.0),
+    Vst3Parameter(2000003, "Filter 1 Freq", 0, frozenset({"can_automate"}), 8.175798915643707, 22050.0, 425.012),
+    Vst3Parameter(3000000, "Env 1 Attack", 0, frozenset({"can_automate"}), 0.0, 32.0, 0.0005),
+    Vst3Parameter(4000000, "LFO 1 Rate", 0, frozenset({"can_automate"}), 0.0, 100.0, 6.25),
+    Vst3Parameter(4008000, "LFO 9 Rate", 0, frozenset({"can_automate"}), 0.0, 100.0, 1.0),
+    Vst3Parameter(6001000, "Mod 2 Amount", 0, frozenset({"can_automate"}), -100.0, 100.0, 0.0),
+    Vst3Parameter(7000000, "Macro 1", 0, frozenset({"can_automate"}), 0.0, 100.0, 0.0),
+)
+
+
+def _s2_parameters(uid_fields: tuple[int, int, int, int]) -> tuple[Vst3Parameter, ...]:
+    return _S2_PARAMS
+
+
+def _s2_plain(uid_fields: tuple[int, int, int, int], asked: Mapping[int, Sequence[float]]) -> dict[int, list[float]]:
+    """Measured Serum 2 normalizedParamToPlain curves for the fixture parameters above."""
+    curves = {
+        0: lambda u: u,
+        7: lambda u: u,
+        1000024: lambda u: round(u * 15) + 1.0,
+        1000028: lambda u: u * 200.0 - 100.0,
+        1001006: lambda u: u * 128.0 - 64.0,
+        2000000: lambda u: 1.0 if u >= 0.5 else 0.0,
+        2000002: lambda u: float(round(u * 107)),
+        2000003: lambda u: 8.175798915643707 * math.pow(22050.0 / 8.175798915643707, u),
+        3000000: lambda u: 32.0 * math.pow(u, 5),
+        4000000: lambda u: 100.0 * math.pow(u, 4),
+        4008000: lambda u: 100.0 * math.pow(u, 4),
+        6001000: lambda u: u * 200.0 - 100.0,
+        7000000: lambda u: u * 100.0,
+    }
+    return {pid: [curves[pid](v) for v in vals] for pid, vals in asked.items()}
+
+
+def _serum_device(
+    assigned: Sequence[tuple[int, int, str, float]],
+    *,
+    envelopes: Mapping[int, Sequence[float]] = (),  # type: ignore[assignment]
+    modulations: Mapping[int, Sequence[float]] = (),  # type: ignore[assignment]
+    midi_slots: Sequence[int] = (),
+) -> tuple[ET.Element, PluginDevice, dict[int, str], dict[int, str]]:
+    """A Serum 1 VST2 device in a Live 11.3 set with configured slots, envelopes, modulations and MIDI mappings."""
+    root = skeleton("11.3.42")
+    device = serum_as(root, "Serum", SERUM_FX_ID_VALUE, INIT)
+    assert device.owner is not None and device.ordinal is not None
+    plist = list(get_element(device.owner, "ParameterList"))
+    auto_targets: dict[int, str] = {}
+    mod_targets: dict[int, str] = {}
+    for pos, param_id, name, manual in assigned:
+        slot = plist[pos]
+        get_element(slot, "ParameterId").set("Value", str(param_id))
+        get_element(slot, "VisualIndex").set("Value", str(pos))
+        get_element(slot, "ParameterName").set("Value", name)
+        get_element(slot, "ParameterValue.Manual").set("Value", str(manual))
+    for pos, vals in dict(envelopes).items():
+        target = get_element(plist[pos], "ParameterValue.AutomationTarget").attrib["Id"]
+        auto_targets[pos] = target
+        env = ET.SubElement(ET.SubElement(root, "Envelopes"), "AutomationEnvelope")
+        ET.SubElement(ET.SubElement(env, "EnvelopeTarget"), "PointeeId", Value=target)
+        evs = ET.SubElement(ET.SubElement(env, "Automation"), "Events")
+        for t, v in enumerate(vals):
+            ET.SubElement(evs, "FloatEvent", Time=str(t), Value=str(v))
+    for pos, vals in dict(modulations).items():
+        target = get_element(plist[pos], "ParameterValue.ModulationTarget").attrib["Id"]
+        mod_targets[pos] = target
+        env = ET.SubElement(ET.SubElement(root, "Envelopes"), "ClipEnvelope")
+        ET.SubElement(ET.SubElement(env, "EnvelopeTarget"), "PointeeId", Value=target)
+        evs = ET.SubElement(ET.SubElement(env, "Automation"), "Events")
+        for t, v in enumerate(vals):
+            ET.SubElement(evs, "FloatEvent", Time=str(t), Value=str(v))
+    for pos in midi_slots:
+        ET.SubElement(get_element(plist[pos], "ParameterValue"), "KeyMidi")
+    return root, PluginDevices(root)[device.ordinal], auto_targets, mod_targets
+
+
+def _events(root: ET.Element, target: str) -> list[float]:
+    return [
+        float(ev.get("Value", ""))
+        for env in root.iter()
+        if env.tag in ("AutomationEnvelope", "ClipEnvelope")
+        and get_element(env, "EnvelopeTarget.PointeeId", attribute="Value") == target
+        for ev in env.iter("FloatEvent")
+    ]
+
+
+def _upgrade(device: PluginDevice) -> Any:
+    source = CATALOG.by_map_id("xfer.serum")
+    target = CATALOG.by_map_id("xfer.serum-2")
+    conv = CATALOG.converter("xfer.serum", "xfer.serum-2")
+    assert source is not None and target is not None and conv is not None
+    return as_plugin(device, conv, source, target, PluginKind.VST3, parameters=_s2_parameters, plain_values=_s2_plain)
+
+
+def test_serum_to_serum_2_keeps_automation_mappings_and_renamed_macro_1() -> None:
+    root, device, auto, _ = _serum_device(
+        [
+            (0, 45, "Fil Cutoff", 0.5),
+            (1, 35, "Env1 Atk", 0.5),
+            (2, 61, "LFO1 Rate", 0.5),
+            (3, 182, "Mod 2 amt", 0.75),
+            (4, 218, "BP FILTER", 0.25),
+            (5, 227, "Pitch Bend", 0.5),
+        ],
+        envelopes={0: (0.0, 0.5, 1.0), 3: (0.0, 0.5, 1.0), 4: (0.0, 0.75, 1.0)},
+        midi_slots=[4],
+    )
+    answer = _upgrade(device)
+    assert not any("removed" in w for w in answer.warnings)
+    write(device, answer)
+
+    assert device.owner is not None
+    plist = list(get_element(device.owner, "ParameterList"))
+    assert get_element(plist[0], "ParameterId", attribute="Value") == "2000003"
+    assert get_element(plist[0], "ParameterName", attribute="Value") == "Filter 1 Freq"
+    assert _events(root, auto[0]) == pytest.approx([8.175798915643707, 424.589644, 22050.0], rel=1e-4)
+
+    assert get_element(plist[1], "ParameterId", attribute="Value") == "3000000"
+    assert float(get_element(plist[1], "ParameterValue.Manual", attribute="Value")) == pytest.approx(1.0)
+
+    assert get_element(plist[2], "ParameterId", attribute="Value") == "4000000"
+    assert float(get_element(plist[2], "ParameterValue.Manual", attribute="Value")) == pytest.approx(6.25)
+
+    assert get_element(plist[3], "ParameterId", attribute="Value") == "6001000"
+    assert _events(root, auto[3]) == pytest.approx([-100.0, 0.0, 100.0])
+
+    # Renamed Macro 1 ("BP FILTER" at Serum 1 id 218) maps to Serum 2 Macro 1 and keeps its KeyMidi mapping.
+    assert get_element(plist[4], "ParameterId", attribute="Value") == "7000000"
+    assert plist[4].find("ParameterValue/KeyMidi") is not None
+    assert _events(root, auto[4]) == pytest.approx([0.0, 75.0, 100.0])
+
+    assert get_element(plist[5], "ParameterId", attribute="Value") == "7"
+
+
+def test_serum_to_serum_2_applies_non_identity_normalized_curves() -> None:
+    root, device, auto, _ = _serum_device(
+        [
+            (0, 0, "MasterVol", 0.5),
+            (1, 21, "A Uni LR", 0.0),
+            (2, 216, "Filter On", 0.25),
+            (3, 44, "Fil Type", 1.0),
+            (4, 15, "A Unison", 0.75),
+            (5, 199, "Chaos1 Rate", 0.5),
+        ],
+        envelopes={0: (0.0, 0.5, 1.0), 1: (0.0, 0.5, 1.0), 5: (0.0, 0.5, 1.0)},
+    )
+    answer = _upgrade(device)
+    write(device, answer)
+
+    assert device.owner is not None
+    plist = list(get_element(device.owner, "ParameterList"))
+    assert _events(root, auto[0]) == pytest.approx([0.0, 0.9242007 * (0.5**1.5), 0.9242007], rel=1e-5)
+    assert _events(root, auto[1]) == pytest.approx([0.0, 50.0, 100.0])
+    assert float(get_element(plist[2], "ParameterValue.Manual", attribute="Value")) == 0.0
+    assert float(get_element(plist[3], "ParameterValue.Manual", attribute="Value")) == 95.0
+    assert float(get_element(plist[4], "ParameterValue.Manual", attribute="Value")) == 12.0
+    assert _events(root, auto[5]) == pytest.approx([0.0, 100.0 * (0.5**5), 100.0], rel=1e-5)
+
+
+def test_serum_to_serum_2_clip_modulation_and_unmapped_fx_controls() -> None:
+    root, device, _, mod = _serum_device(
+        [
+            (0, 23, "B CoarsePit", 0.5),
+            (1, 45, "Fil Cutoff", 0.5),
+            (2, 21, "A Uni LR", 0.5),
+            (3, 81, "Verb Wet", 0.3),
+        ],
+        envelopes={3: (0.2, 0.8)},
+        modulations={0: (-0.5, 0.25), 1: (0.5,), 2: (0.5,)},
+    )
+    answer = _upgrade(device)
+    assert any("Verb Wet removed: no mapped control in the target VST3" in w for w in answer.warnings)
+    assert any(
+        "Filter 1 Freq, A Uni Width removed: the target does not scale it as the original did" in w
+        for w in answer.warnings
+    )
+    write(device, answer)
+
+    # Linear full-range B CoarsePit keeps its clip modulation verbatim; curved Filter 1 Freq
+    # and half-range A Uni Width drop it.
+    assert _events(root, mod[0]) == pytest.approx([-0.5, 0.25])
+    pointees = {pt.get("Value") for pt in root.iter("PointeeId")}
+    assert mod[1] not in pointees and mod[2] not in pointees
+
+
+@pytest.mark.skipif(
+    sys.platform != "darwin" or not pathlib.Path("/Library/Audio/Plug-Ins/VST3/Serum2.vst3").exists(),
+    reason="requires Serum2.vst3 installed on macOS",
+)
+def test_serum_to_serum_2_against_installed_serum_2_vst3() -> None:
+    module = pathlib.Path("/Library/Audio/Plug-Ins/VST3/Serum2.vst3")
+    raw = host_read(module, SERUM_2_VST3.uid_fields)
+    installed = tuple(
+        Vst3Parameter(
+            id=int(str(e["id"])),
+            title=str(e["title"]),
+            steps=int(str(e["steps"])),
+            flags=frozenset(str(f) for f in e["flags"]),  # type: ignore[attr-defined]
+            minimum=float(str(e["minimum"])),
+            maximum=float(str(e["maximum"])),
+            default=float(str(e["default"])),
+        )
+        for e in raw
+    )
+
+    def params(uid_fields: tuple[int, int, int, int]) -> tuple[Vst3Parameter, ...]:
+        return installed
+
+    def plain(uid_fields: tuple[int, int, int, int], asked: Mapping[int, Sequence[float]]) -> dict[int, list[float]]:
+        return host_plain(module, uid_fields, {k: list(v) for k, v in asked.items()})
+
+    root, device, auto, _ = _serum_device(
+        [(0, 45, "Fil Cutoff", 0.5), (1, 218, "BP FILTER", 0.75), (2, 182, "Mod 2 amt", 0.75)],
+        envelopes={0: (0.5,), 1: (0.75,), 2: (0.75,)},
+    )
+    source = CATALOG.by_map_id("xfer.serum")
+    target = CATALOG.by_map_id("xfer.serum-2")
+    conv = CATALOG.converter("xfer.serum", "xfer.serum-2")
+    assert source is not None and target is not None and conv is not None
+    answer = as_plugin(device, conv, source, target, PluginKind.VST3, parameters=params, plain_values=plain)
+    write(device, answer)
+
+    assert _events(root, auto[0]) == pytest.approx([425.011985], rel=1e-4)
+    assert _events(root, auto[1]) == pytest.approx([75.0])
+    assert _events(root, auto[2]) == pytest.approx([50.0])

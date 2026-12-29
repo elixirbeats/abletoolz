@@ -61,6 +61,7 @@ class Tag(enum.StrEnum):
     AUTOMATION_ENVELOPES = "AutomationEnvelopes"
     ENVELOPES = "Envelopes"
     AUTOMATION_ENVELOPE = "AutomationEnvelope"
+    CLIP_ENVELOPE = "ClipEnvelope"
     ENVELOPE_TARGET = "EnvelopeTarget"
     AUTOMATION = "Automation"
     EVENTS = "Events"

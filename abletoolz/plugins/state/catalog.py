@@ -43,6 +43,24 @@ type Convert = Callable[[bytes, int | None], Converted]
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
+class MappedControl:
+    """One source control mapped onto a target VST3 parameter.
+
+    ``target_id`` is the target VST3 parameter id. ``normalize``, when given,
+    turns a source normalized value (0..1) into the target VST3's normalized
+    value (0..1); None means the two normalized scales are identical.
+    """
+
+    target_id: int
+    normalize: Callable[[float], float] | None = None
+
+
+# Source parameter number and name in; target VST3 parameter id and normalized
+# value curve out, or None when that control has no measured counterpart.
+type ControlMap = Callable[[int, str], MappedControl | None]
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
 class Converter:
     """A worked-out conversion from one plugin into another, and its evidence."""
 
@@ -50,6 +68,7 @@ class Converter:
     target: str
     convert: Convert
     measured: MeasuredState
+    controls: ControlMap | None = None
 
 
 class Catalog:
@@ -171,11 +190,17 @@ def register[F: MapFactory](factory: F) -> F:
     return CATALOG.register(factory)
 
 
-def converter[F: Convert](source: str, target: str, measured: MeasuredState) -> Callable[[F], F]:
+def converter[F: Convert](
+    source: str,
+    target: str,
+    measured: MeasuredState,
+    *,
+    controls: ControlMap | None = None,
+) -> Callable[[F], F]:
     """Declare a conversion from plugin ``source`` into ``target``: decorate the function that converts."""
 
     def declare(convert: F) -> F:
-        CATALOG.add_converter(Converter(source, target, convert, measured))
+        CATALOG.add_converter(Converter(source, target, convert, measured, controls))
         return convert
 
     return declare

@@ -136,7 +136,7 @@ Abletoolz can help recover those sets by converting supported devices to a plugi
 
 The difficult part is understanding those saved settings. Live stores a buffer of data supplied by the plugin inside the set, and each plugin decides how to encode its sounds and settings. VST2, VST3 and AU tell Live how to host a plugin, but don't give every plugin a common patch format. Abletoolz already handles Live's outer wrappers and several common state wrappers; the contents still need to be understood and checked for each plugin and version.
 
-Sometimes the same patch can carry across with a different wrapper. Other conversions need individual settings translated, including their units and ranges. Automation adds another problem: the same knob can have a different parameter ID or value scale in another format or version. Restoring the patch doesn't automatically restore the automation that controlled it. The [conversion limits](#what-converting-costs) explain what currently gets removed or approximated.
+Sometimes the same patch can carry across with a different wrapper. Other conversions need individual settings translated, including their units and ranges. Automation adds another problem: the same knob can have a different parameter ID or value scale in another format or version. Restoring the patch doesn't automatically restore the automation that controlled it. The [conversion limits](#what-converting-costs) explain what is kept, removed or approximated.
 
 That's why conversions are mapped out case by case. The plugins mapped so far are the ones in my own library, often because I wanted an old project working again, so they likely won't cover what's in yours. [Make a plan](#make-a-plan-check-it-then-apply) to see what abletoolz can do with your sets. To recover a plugin it can't convert, look for a newer version from its maker; if it's abandonware, you can try reverse engineering it with REA. Recognizing a plugin doesn't mean every format swap or upgrade is supported.
 
@@ -148,57 +148,58 @@ That lists what abletoolz knows about each plugin, including which formats and o
 
 ### Supported plugins
 
-This is a short overview of the implementations checked on 2026-11-02. New maps may reach the code before this table is updated, and an older installed release may support less. Run `abletoolz --plugin-maps` for your version's catalog, then make a plan to see what it can do with your actual patches.
+Run `abletoolz --plugin-maps` for your installed version's full catalog, then make a plan to see what it can do with your actual patches.
 
-Arrows show implemented directions, not every format the plugin itself ships in. “None” means no format swap or further converter is listed here; recognition or state editing may still be supported. File repair is limited to the formats mapped for that plugin. A listed conversion can still have version limits or warnings, including the automation losses described below.
+Arrows show implemented directions, not every format the plugin itself ships in. “Automation kept” is the conversion that keeps automation, clip envelopes and mappings; “unmeasured” means nobody has yet checked that both formats give the same setting for the same value. “None” means no format swap or further converter is listed here; recognition or state editing may still be supported. File repair is limited to the formats mapped for that plugin. A listed conversion can still have version limits or warnings, including the automation losses described below.
 
-| Plugin | Same-plugin format swaps | Upgrade / other converter | Files inside its saved patch |
-| --- | --- | --- | --- |
-| AAS Lounge Lizard EP-4, Lounge Lizard 3 | None | → Spectrasonics Keyscape Rhodes - Classic VST3 or VST2 (approximations) | — |
-| Akai MPC Essentials | None | None | Report project references; manual repair |
-| Arturia minimoog V Original | None | → Mini V3 VST3 or VST2 | — |
-| Arturia CS-80V, CS-80 V2 | None | → CS-80 V3 VST3 or VST2 | — |
-| Arturia Piano V2, Wurli V2, ARP 2600 V2, Prophet V2, Modular V2 | None | → their V3 VST3 or VST2 | — |
-| Arturia Analog Lab 3, Analog Lab 4 | None | → Analog Lab V VST2 | — |
-| Arturia Mini V3, Prophet V3, Prophet-5 V, MS-20 V, CS-80 V3 | VST2 ↔ VST3; CS-80 V3: AU → VST3 or VST2, VST2 → AU | None | — |
-| Arturia Chorus JUN-6, Dist TUBE-CULTURE | VST3 ↔ AU | None | — |
-| Arturia CMI V | None | None | Relink samples |
-| Audio Damage Ratshack Reverb 2, DubStation 1.5, Discord 3 | None | None; mapped | — |
-| Camel Audio CamelPhat 3 | None | None; mapped | — |
-| Devious Machines Texture | VST2 ↔ VST3 | None | Relink samples |
-| FabFilter Pro-Q, Pro-Q 2 | None | → Pro-Q 3 VST3 or VST2 | — |
-| FabFilter Pro-C (including SC), Pro-L | None | → Pro-C 2 / Pro-L 2 VST3 or VST2, respectively | — |
-| FabFilter Saturn, Volcano 2 | None | → Saturn 2 / Volcano 3 VST3 or VST2, respectively | — |
-| FabFilter Timeless 2 | VST2 ↔ VST3 | → Timeless 3 VST3 or VST2 | — |
-| FabFilter Pro-C 2, Pro-DS, Pro-G, Pro-L 2, Pro-MB, Pro-Q 3, Saturn 2, Timeless 3, Volcano 3 | VST2 ↔ VST3; Pro-C 2: AU → VST3 or VST2, VST2 → AU | None | — |
-| Goodhertz Tupe 3 | VST2 ↔ VST3 | None | — |
-| iZotope Ozone 8 Elements | None | → Ozone 9 VST2 | — |
-| iZotope Stutter Edit 2 | VST2 ↔ VST3 | None | — |
-| iZotope Iris | None | None | Report sample references; manual repair |
-| iZotope Trash | None | → Trash 2 VST2 | — |
-| iZotope Ozone 9 Exciter | None | None; mapped state, VST3 writing incomplete | — |
-| Kilohearts kHs effects (listed below) | VST2 ↔ VST3 | None | — |
-| KORG MS-20, Legacy Cell | None | → Arturia MS-20 V VST3 or VST2 (experimental) | — |
-| KORG MDE-X, Polysix, WAVESTATION | None | None; recognized only | — |
-| Native Instruments Absynth 3 | None | → Absynth 5 VST2 | — |
-| Native Instruments Pro-53 | None | → Arturia Prophet-5 V VST3 or VST2 (approximations) | — |
-| Native Instruments Battery 4 | None | None | Relink samples and kits |
-| Native Instruments Kontakt 5, Kontakt 5 16out | None | None | Relink mapped instrument/library references |
-| Native Instruments Maschine 2, Maschine 2 FX | None | None | Relink samples, groups and sounds |
-| Native Instruments Reaktor 6 | None | None | Relink ensemble references |
-| Native Instruments Massive | None | None; mapped state, VST3 writing incomplete | — |
-| Ohm Force Ohmicide | None | → Ohmicide[S] VST3 or VST2 | — |
-| Serato Sample | VST2 ↔ VST3 | None | Relink samples |
-| Sonimus Satson Channel | None | None; mapped | — |
-| Subsonic Labs Wolfram | None | None; mapped | — |
-| Surge | None | → Surge XT VST3 / AU | — |
-| Surge XT, Surge XT Effects | VST3 ↔ AU | None | — |
-| Twin Delay | None | None; mapped | — |
-| u-he Podolski | VST2 ↔ VST3 | None | — |
-| Valhalla Delay, FreqEcho, Plate, Room, Shimmer, Supermassive | Between VST2, VST3 and AU, any direction | None | — |
-| xfadelooper | None | None | Relink samples |
-| Xfer Serum | VST2 ↔ VST3; AU → VST2 or VST3 | → Serum 2 VST3 / AU (experimental) | — |
-| Xfer Serum 2 | VST3 ↔ AU | None | Relink samples and referenced images |
+| Plugin | Same-plugin format swaps | Automation kept | Upgrade / other converter | Files inside its saved patch |
+| --- | --- | --- | --- | --- |
+| AAS Lounge Lizard EP-4, Lounge Lizard 3 | None | — | → Spectrasonics Keyscape Rhodes - Classic VST3 or VST2 (approximations) | — |
+| Akai MPC Essentials | None | — | None | Report project references; manual repair |
+| Arturia minimoog V Original | None | — | → Mini V3 VST3 or VST2 | — |
+| Arturia CS-80V, CS-80 V2 | None | — | → CS-80 V3 VST3 or VST2 | — |
+| Arturia Piano V2, Wurli V2, ARP 2600 V2, Prophet V2, Modular V2 | None | — | → their V3 VST3 or VST2 | — |
+| Arturia Analog Lab 3, Analog Lab 4 | None | — | → Analog Lab V VST2 | — |
+| Arturia Mini V3, Prophet V3, Prophet-5 V, MS-20 V, CS-80 V3 | VST2 ↔ VST3; CS-80 V3: AU → VST3 or VST2, VST2 → AU | VST2 → VST3 | None | — |
+| Arturia Chorus JUN-6, Dist TUBE-CULTURE | VST3 ↔ AU | — | None | — |
+| Arturia CMI V | None | — | None | Relink samples |
+| Audio Damage Ratshack Reverb 2, DubStation 1.5, Discord 3 | None | — | None; mapped | — |
+| Camel Audio CamelPhat 3 | None | — | None; mapped | — |
+| Devious Machines Texture | VST2 ↔ VST3 | VST2 → VST3 | None | Relink samples |
+| FabFilter Pro-Q, Pro-Q 2 | None | — | → Pro-Q 3 VST3 or VST2 | — |
+| FabFilter Pro-C (including SC), Pro-L | None | — | → Pro-C 2 / Pro-L 2 VST3 or VST2, respectively | — |
+| FabFilter Saturn, Volcano 2 | None | — | → Saturn 2 / Volcano 3 VST3 or VST2, respectively | — |
+| FabFilter Timeless 2 | VST2 ↔ VST3 | VST2 → VST3 (unmeasured) | → Timeless 3 VST3 or VST2 | — |
+| FabFilter Pro-C 2, Pro-DS, Pro-G, Pro-L 2, Pro-MB, Pro-Q 3, Saturn 2, Timeless 3, Volcano 3 | VST2 ↔ VST3; Pro-C 2: AU → VST3 or VST2, VST2 → AU | VST2 → VST3 | None | — |
+| Goodhertz Tupe 3 | VST2 ↔ VST3 | VST2 → VST3 | None | — |
+| iZotope Ozone 8 Elements | None | — | → Ozone 9 VST2 | — |
+| iZotope Stutter Edit | None | — | → Stutter Edit 2 VST3 or VST2 | — |
+| iZotope Stutter Edit 2 | VST2 ↔ VST3 | VST2 → VST3 (unmeasured) | None | — |
+| iZotope Iris | None | — | None | Report sample references; manual repair |
+| iZotope Trash | None | — | → Trash 2 VST2 | — |
+| iZotope Ozone 9 Exciter | None | — | None; mapped state, VST3 writing incomplete | — |
+| Kilohearts kHs effects (listed below) | VST2 ↔ VST3 | VST2 → VST3 | None | — |
+| KORG MS-20, Legacy Cell | None | — | → Arturia MS-20 V VST3 or VST2 (experimental) | — |
+| KORG MDE-X, Polysix, WAVESTATION | None | — | None; recognized only | — |
+| Native Instruments Absynth 3 | None | — | → Absynth 5 VST2 | — |
+| Native Instruments Pro-53 | None | — | → Arturia Prophet-5 V VST3 or VST2 (approximations) | — |
+| Native Instruments Battery 4 | None | — | None | Relink samples and kits |
+| Native Instruments Kontakt 5, Kontakt 5 16out | None | — | None | Relink mapped instrument/library references |
+| Native Instruments Maschine 2, Maschine 2 FX | None | — | None | Relink samples, groups and sounds |
+| Native Instruments Reaktor 6 | None | — | None | Relink ensemble references |
+| Native Instruments Massive | None | — | None; mapped state, VST3 writing incomplete | — |
+| Ohm Force Ohmicide | None | — | → Ohmicide[S] VST3 or VST2 | — |
+| Serato Sample | VST2 ↔ VST3 | VST2 → VST3 | None | Relink samples |
+| Sonimus Satson Channel | None | — | None; mapped | — |
+| Subsonic Labs Wolfram | None | — | None; mapped | — |
+| Surge | None | — | → Surge XT VST3 / AU | — |
+| Surge XT, Surge XT Effects | VST3 ↔ AU | — | None | — |
+| Twin Delay | None | — | None; mapped | — |
+| u-he Podolski | VST2 ↔ VST3 | VST2 → VST3 (unmeasured) | None | — |
+| Valhalla Delay, FreqEcho, Plate, Room, Shimmer, Supermassive | Between VST2, VST3 and AU, any direction | VST2 → VST3 (unmeasured) | None | — |
+| xfadelooper | None | — | None | Relink samples |
+| Xfer Serum | VST2 ↔ VST3; AU → VST2 or VST3 | VST2 → VST3; → Serum 2 VST3 | → Serum 2 VST3 / AU (experimental) | — |
+| Xfer Serum 2 | VST3 ↔ AU | — | None | Relink samples and referenced images |
 
 The kHs effects covered are 3-Band EQ, Bitcrush, Channel Mixer, Chorus, Clipper, Comb Filter, Compactor, Compressor, Convolver, Delay, Distortion, Dual Delay, Dynamics, Ensemble, Filter, Flanger, Formant Filter, Frequency Shifter, Gain, Gate, Haas, Ladder Filter, Limiter, Nonlinear Filter, Phase Distortion, Phaser, Pitch Shifter, Resonator, Reverb, Reverser, Ring Mod, Shaper, Stereo, Tape Stop, Trance Gate and Transient Shaper. Evidence varies across these maps; a listed implementation is not a claim that every patch has been auditioned.
 
@@ -260,7 +261,11 @@ Apply it the same way. The other computer still needs the plugin installed.
 
 ### What converting costs
 
-A saved patch and Live's automation are separate things. Even when a patch carries over, a converted device currently loses its automation and clip envelopes, MIDI and macro mappings, because the target's controls can have different numbers. Its configured control list is rebuilt where supported, or left empty.
+A saved patch and Live's automation are separate things. Switching a VST2 device to the same plugin's VST3 keeps its automation, clip envelopes and MIDI and macro mappings, as long as the VST3 is installed on the computer doing the conversion. Each control is matched by name, or by its number for plugins that number their controls the same in both formats (so a Serum macro you renamed still finds its macro), and the plugin itself converts every automated value into the VST3's units, the way Live stores them. A control list you arranged in Live keeps its order. Clip modulation stays on controls the VST3 scales evenly, such as Serum's. A control the VST3 doesn't name, and clip modulation on a control it scales along a curve (a filter cutoff in Hz, say), are removed and listed in the plan.
+
+Upgrading Serum to Serum 2 keeps them too, for every Serum control that has a fixed counterpart in Serum 2. Its effects rack and the controls whose range depends on the loaded wavetable don't, and the plan lists what was removed.
+
+Every other conversion, including other upgrades, AU and VST3 to VST2, still loses the automation, envelopes and mappings, because the target's controls can have different numbers. Its configured control list is rebuilt where supported, or left empty.
 
 Upgrades can also leave out or approximate settings the target has no equivalent for. The plan shows these costs before you apply, and the result repeats them for each affected device. Some conversions are experimental; the plan's evidence and warnings matter even when a conversion succeeds.
 
@@ -404,7 +409,7 @@ For a plugin whose maker is gone, see [salvaging an old plugin](doc/DEVELOPMENT.
 Some things still need work:
 
 - More plugin maps and conversions.
-- Keeping a converted device's automation, clip envelopes and MIDI and macro mappings, by matching its old controls to the new plugin's.
+- Keeping automation, clip envelopes and mappings through more upgrades, AU and VST3 to VST2 conversions; VST2 to VST3 and Serum to Serum 2 keep them already.
 - Making copies for older Live versions reliable. Python's `save_as` is experimental and some copies still crash Live.
 - More ways for scripts and other programs to work with sets.
 

@@ -454,7 +454,7 @@ class Clips(Domain):
         reader defaults the other three when absent, so a non-default note
         writes them back, in Live 11's attribute order, rather than lose them.
         """
-        attributes = {
+        attributes: dict[str, str] = {
             Attr.TIME: number_value(note.start),
             Attr.DURATION: number_value(note.duration),
             Attr.VELOCITY: number_value(note.velocity),

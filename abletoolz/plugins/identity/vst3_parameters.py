@@ -27,7 +27,7 @@ import os
 import pathlib
 import subprocess
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Mapping, Sequence
 
 from abletoolz.plugins.identity.ids import PluginKind, UidFields
 from abletoolz.plugins.identity.plugin_db import PluginDatabase
@@ -91,6 +91,34 @@ def _write_cache(cache_path: pathlib.Path, key: str, parameters: list[dict[str, 
         temporary.unlink()
 
 
+def _host(module: pathlib.Path, uid_fields: UidFields, folder: pathlib.Path, *extra: str, asked: str = "") -> str:
+    """What :mod:`~abletoolz.plugins.identity.vst3_host` prints for ``module`` in a child process, run in ``folder``.
+
+    Raises :class:`OSError` when the plugin fails, hangs or crashes there.
+    """
+    command = [sys.executable, "-m", "abletoolz.plugins.identity.vst3_host", str(module), *map(str, uid_fields), *extra]
+    # Run beside the cache: some plugins write logs into whatever folder they start in.
+    folder.mkdir(parents=True, exist_ok=True)
+    search_path = os.pathsep.join(filter(None, (_PACKAGE_ROOT, os.environ.get("PYTHONPATH"))))
+    try:
+        done = subprocess.run(
+            command,
+            input=asked,
+            capture_output=True,
+            text=True,
+            timeout=_HOST_TIMEOUT_SECONDS,
+            check=False,
+            cwd=folder,
+            env={**os.environ, "PYTHONPATH": search_path},
+        )
+    except subprocess.TimeoutExpired as error:
+        raise OSError(f"{module.name} did not answer within {_HOST_TIMEOUT_SECONDS} s") from error
+    if done.returncode != 0:
+        last = (done.stderr.strip().splitlines() or ["no message"])[-1]
+        raise OSError(f"{module.name} could not be read: {last}")
+    return done.stdout
+
+
 def read(module: pathlib.Path, uid_fields: UidFields, cache_path: pathlib.Path) -> tuple[Vst3Parameter, ...]:
     """Every parameter of the class ``uid_fields`` in ``module``, read once and then kept in ``cache_path``.
 
@@ -100,26 +128,7 @@ def read(module: pathlib.Path, uid_fields: UidFields, cache_path: pathlib.Path) 
     key = _key(module, uid_fields)
     cache = _read_cache(cache_path)
     if key not in cache:
-        command = [sys.executable, "-m", "abletoolz.plugins.identity.vst3_host", str(module), *map(str, uid_fields)]
-        # Run beside the cache: some plugins write logs into whatever folder they start in.
-        cache_path.parent.mkdir(parents=True, exist_ok=True)
-        search_path = os.pathsep.join(filter(None, (_PACKAGE_ROOT, os.environ.get("PYTHONPATH"))))
-        try:
-            done = subprocess.run(
-                command,
-                capture_output=True,
-                text=True,
-                timeout=_HOST_TIMEOUT_SECONDS,
-                check=False,
-                cwd=cache_path.parent,
-                env={**os.environ, "PYTHONPATH": search_path},
-            )
-        except subprocess.TimeoutExpired as error:
-            raise OSError(f"{module.name} did not answer within {_HOST_TIMEOUT_SECONDS} s") from error
-        if done.returncode != 0:
-            last = (done.stderr.strip().splitlines() or ["no message"])[-1]
-            raise OSError(f"{module.name} could not be read: {last}")
-        cache[key] = json.loads(done.stdout)
+        cache[key] = json.loads(_host(module, uid_fields, cache_path.parent))
         _write_cache(cache_path, key, cache[key])
     return tuple(
         Vst3Parameter(
@@ -144,9 +153,27 @@ device, as it would without this module.
 """
 
 
+type PlainValues = Callable[[UidFields, Mapping[int, Sequence[float]]], dict[int, list[float]]]
+"""Normalized values of the installed VST3 with a class id, by parameter id, in that plugin's own units.
+
+Raises :class:`ValueError` when no installed module converts them: the plugin's
+own function is the only exact answer, so nothing guesses one.
+"""
+
+
 def no_parameters(uid_fields: UidFields) -> None:
     """A :data:`ParameterSource` for a machine nothing is known about: no plugin's parameters can be read."""
     return None
+
+
+def _modules(database: PluginDatabase, uid_fields: UidFields) -> list[pathlib.Path]:
+    """The installed module files ``database`` says hold the VST3 class ``uid_fields``, each once."""
+    modules = [
+        entry.module_path
+        for entry in database.of_kind(PluginKind.VST3)
+        if entry.uid_fields == uid_fields and entry.module_path is not None and entry.module_path.exists()
+    ]
+    return list(dict.fromkeys(modules))
 
 
 def parameter_source(database: PluginDatabase, cache_path: pathlib.Path) -> ParameterSource:
@@ -157,12 +184,7 @@ def parameter_source(database: PluginDatabase, cache_path: pathlib.Path) -> Para
 
     @functools.cache
     def for_class(uid_fields: UidFields) -> tuple[Vst3Parameter, ...] | None:
-        modules = [
-            entry.module_path
-            for entry in database.of_kind(PluginKind.VST3)
-            if entry.uid_fields == uid_fields and entry.module_path is not None and entry.module_path.exists()
-        ]
-        for module in dict.fromkeys(modules):
+        for module in _modules(database, uid_fields):
             try:
                 return read(module, uid_fields, cache_path)
             except (OSError, LookupError, ValueError) as error:
@@ -170,3 +192,25 @@ def parameter_source(database: PluginDatabase, cache_path: pathlib.Path) -> Para
         return None
 
     return for_class
+
+
+def no_plain_values(uid_fields: UidFields, values: Mapping[int, Sequence[float]]) -> dict[int, list[float]]:
+    """A :data:`PlainValues` for a machine nothing is known about: it converts nothing."""
+    raise ValueError("no VST3 is known here to convert automation values with")
+
+
+def plain_values(database: PluginDatabase, cache_path: pathlib.Path) -> PlainValues:
+    """Values converted by the installed VST3 ``database`` names for each class id, one child process per call."""
+
+    def convert(uid_fields: UidFields, values: Mapping[int, Sequence[float]]) -> dict[int, list[float]]:
+        asked = json.dumps({str(parameter): list(listed) for parameter, listed in values.items()})
+        for module in _modules(database, uid_fields):
+            try:
+                answer = json.loads(_host(module, uid_fields, cache_path.parent, "plain", asked=asked))
+            except (OSError, ValueError) as error:
+                logger.info("Could not convert values with %s: %s", module, error)
+                continue
+            return {int(parameter): [float(value) for value in listed] for parameter, listed in answer.items()}
+        raise ValueError("the installed VST3 would not convert the automation's values")
+
+    return convert

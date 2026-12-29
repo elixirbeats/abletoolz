@@ -44,6 +44,7 @@ import enum
 import logging
 import pathlib
 from collections.abc import Iterable, Mapping, Sequence
+from typing import override
 
 import pydantic
 
@@ -99,6 +100,7 @@ class SourceCount(pydantic.BaseModel):
     source: PluginSource
     count: int
 
+    @override
     def __str__(self) -> str:
         return f"{self.count} {FORMAT_LABELS[self.kind]} from {self.source}"
 

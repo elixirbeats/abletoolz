@@ -15,6 +15,7 @@ import logging
 import math
 import re
 from collections.abc import Mapping
+from typing import override
 from xml.etree import ElementTree as ET
 
 from abletoolz.errors import ElementNotFound
@@ -46,6 +47,7 @@ class Setting:
     kind: ValueKind
     element: ET.Element = dataclasses.field(repr=False, compare=False)
 
+    @override
     def __repr__(self) -> str:
         return f"{type(self.member).__name__}.{self.member.name} → {self.path} (Live {version_text(self.version)})"
 

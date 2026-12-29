@@ -82,7 +82,8 @@ def apply_to_root(plan: Plan, set_index: int, root: ET.Element, machine: Machine
             break
         else:
             reason = "; ".join(refusals)
-            outcomes.append(_outcome(device.ordinal, ref.track, choice.plugin, picks[-1], reason, target.evidence))
+            evidence = choice.target(picks[-1]).evidence
+            outcomes.append(_outcome(device.ordinal, ref.track, choice.plugin, picks[-1], reason, evidence))
     return outcomes
 
 
