@@ -367,6 +367,52 @@ def test_the_reverb_in_plate_mode_takes_its_decay_as_pre_delay() -> None:
     assert "kParamType" not in params and params["kParamPreDelay"] > 0
 
 
+def fx_bindings(controller: bytes | None) -> dict[str, dict[str, int]]:
+    assert controller is not None
+    body = cbor2.loads(XferJson.parse(controller).decoded())
+    assert (body["component"], body["product"]) == ("controller", "Serum2")
+    return dict(body["FXRack0"]["proxyParams"])
+
+
+def test_the_fx_controls_a_patch_loads_are_bound_to_fx_main_param_slots() -> None:
+    patch, tables = patch_of(INIT)
+    load_fx(patch, "Dist", "Cho", "Rev", "Fil")
+    result = conversion.convert(chunk_of(patch, tables), lossy=True)
+    doc = cbor2.loads(XferJson.parse(result.patch).decoded())
+    place = {next(k for k in fx if k != "type"): n for n, fx in enumerate(doc["FXRack0"]["FX"])}
+    assert fx_bindings(result.controller) == {
+        "0": {"fxID": place["FXReverb"], "paramIndex": 1},
+        "1": {"fxID": place["FXReverb"], "paramIndex": 3},
+        "2": {"fxID": place["FXDistortion"], "paramIndex": 2},
+        "3": {"fxID": place["FXChorus"], "paramIndex": 1},
+        "4": {"fxID": place["FXFilter"], "paramIndex": 3},
+        "5": {"fxID": place["FXFilter"], "paramIndex": 6},
+    }
+    assert result.controls is not None
+    found = {name: result.controls(0, name) for name in ("Verb Wet", "Decay", "FX Fil Freq", "FX Fil Var")}
+    assert {name: c.target_id for name, c in found.items() if c is not None} == {
+        "Verb Wet": 17000000,
+        "Decay": 17000001,
+        "FX Fil Freq": 17000004,
+        "FX Fil Var": 17000005,
+    }
+    fil_freq = found["FX Fil Freq"]
+    assert fil_freq is not None and fil_freq.normalize is not None
+    assert fil_freq.normalize(1.0) == pytest.approx(160 / 171)  # Serum 2's filter tops out lower
+    assert result.controls(45, "Fil Cutoff") == conversion.serum_control(45, "Fil Cutoff")
+
+
+def test_a_plate_reverbs_decay_is_not_bound_since_it_also_sets_pre_delay() -> None:
+    result = conversion.convert((FIXTURES / "serum2" / "serum1-fx-uplifter.chunk").read_bytes(), lossy=True)
+    assert fx_bindings(result.controller) == {"0": {"fxID": 2, "paramIndex": 1}}
+    assert result.controls is not None and result.controls(0, "Decay") is None
+
+
+def test_a_patch_with_no_fx_to_bind_keeps_the_plain_controller_and_map() -> None:
+    result = conversion.convert(INIT, lossy=True)
+    assert result.controller is None and result.controls is None
+
+
 def lfo_block(k: int) -> int:
     blocks = conversion._data()["lfo_switches"]["blocks"]
     return int(blocks["first"]) + k * int(blocks["stride"])
@@ -479,6 +525,7 @@ _S2_PARAMS = (
     Vst3Parameter(4008000, "LFO 9 Rate", 0, frozenset({"can_automate"}), 0.0, 100.0, 1.0),
     Vst3Parameter(6001000, "Mod 2 Amount", 0, frozenset({"can_automate"}), -100.0, 100.0, 0.0),
     Vst3Parameter(7000000, "Macro 1", 0, frozenset({"can_automate"}), 0.0, 100.0, 0.0),
+    Vst3Parameter(17000000, "FX Main Param 1", 0, frozenset({"can_automate"}), 0.0, 1.0, 0.0),
 )
 
 
@@ -502,6 +549,7 @@ def _s2_plain(uid_fields: tuple[int, int, int, int], asked: Mapping[int, Sequenc
         4008000: lambda u: 100.0 * math.pow(u, 4),
         6001000: lambda u: u * 200.0 - 100.0,
         7000000: lambda u: u * 100.0,
+        17000000: lambda u: u,
     }
     return {pid: [curves[pid](v) for v in vals] for pid, vals in asked.items()}
 
@@ -512,10 +560,11 @@ def _serum_device(
     envelopes: Mapping[int, Sequence[float]] | None = None,
     modulations: Mapping[int, Sequence[float]] | None = None,
     midi_slots: Sequence[int] = (),
+    chunk: bytes = INIT,
 ) -> tuple[ET.Element, PluginDevice, dict[int, str], dict[int, str]]:
     """A Serum 1 VST2 device in a Live 11.3 set with configured slots, envelopes, modulations and MIDI mappings."""
     root = skeleton("11.3.42")
-    device = serum_as(root, "Serum", SERUM_FX_ID_VALUE, INIT)
+    device = serum_as(root, "Serum", SERUM_FX_ID_VALUE, chunk)
     assert device.owner is not None and device.ordinal is not None
     plist = list(get_element(device.owner, "ParameterList"))
     auto_targets: dict[int, str] = {}
@@ -654,6 +703,26 @@ def test_serum_to_serum_2_clip_modulation_and_unmapped_fx_controls() -> None:
     assert _events(root, mod[0]) == pytest.approx([-0.5, 0.25])
     pointees = {pt.get("Value") for pt in root.iter("PointeeId")}
     assert mod[1] not in pointees and mod[2] not in pointees
+
+
+def test_serum_to_serum_2_keeps_a_loaded_reverbs_automation_on_its_fx_slot() -> None:
+    patch, tables = patch_of(INIT)
+    load_fx(patch, "Rev")
+    root, device, auto, _ = _serum_device(
+        [(0, 81, "Verb Wet", 0.3)], envelopes={0: (0.2, 0.8)}, chunk=chunk_of(patch, tables)
+    )
+    answer = _upgrade(device)
+    assert not any("Verb Wet" in w for w in answer.warnings)
+    write(device, answer)
+
+    assert device.owner is not None
+    (slot, *_) = get_element(device.owner, "ParameterList")
+    assert get_element(slot, "ParameterId", attribute="Value") == "17000000"
+    assert _events(root, auto[0]) == pytest.approx([0.2, 0.8])
+    assert fx_bindings(device.saved_state.controller) == {
+        "0": {"fxID": 0, "paramIndex": 1},
+        "1": {"fxID": 0, "paramIndex": 3},  # a hall reverb binds its decay too
+    }
 
 
 @pytest.mark.skipif(
