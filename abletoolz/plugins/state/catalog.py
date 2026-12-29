@@ -30,19 +30,6 @@ type MapFactory = Callable[[], PluginMap]
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
-class Converted:
-    """Another plugin's own patch, and what loading it will change."""
-
-    patch: bytes
-    notices: tuple[str, ...] = ()
-
-
-# The source plugin's own patch and the bank program the device has selected, in;
-# the target plugin's own patch out.
-type Convert = Callable[[bytes, int | None], Converted]
-
-
-@dataclasses.dataclass(frozen=True, slots=True)
 class MappedControl:
     """One source control mapped onto a target VST3 parameter.
 
@@ -58,6 +45,28 @@ class MappedControl:
 # Source parameter number and name in; target VST3 parameter id and normalized
 # value curve out, or None when that control has no measured counterpart.
 type ControlMap = Callable[[int, str], MappedControl | None]
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class Converted:
+    """Another plugin's own patch, and what loading it will change.
+
+    A patch that makes the target expose controls the target does not have on
+    its own (Serum 2's FX slots, bound to effects) brings them: ``controller``
+    is the target VST3's controller half holding that binding, in place of the
+    one its plugin map writes, and ``controls`` maps the source's controls onto
+    them, in place of the converter's own map.
+    """
+
+    patch: bytes
+    notices: tuple[str, ...] = ()
+    controller: bytes | None = None
+    controls: ControlMap | None = None
+
+
+# The source plugin's own patch and the bank program the device has selected, in;
+# the target plugin's own patch out.
+type Convert = Callable[[bytes, int | None], Converted]
 
 
 @dataclasses.dataclass(frozen=True, slots=True)

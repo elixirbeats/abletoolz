@@ -3,6 +3,16 @@
 User-facing changes and migration notes, newest first. Current usage belongs in
 the [README](README.md); `abletoolz --plugin-maps` prints plugin-by-plugin support.
 
+## 2.3.1 — 2026-12-29
+
+- Upgrading a Serum device to Serum 2 also keeps the automation, clip envelopes
+  and mappings of its effects rack controls: reverb wet and decay, distortion
+  drive, chorus wet, and the FX filter's cutoff and variable. Serum 2's effects
+  have no controls of their own, so the upgraded patch binds each to one of
+  Serum 2's FX Main Param slots, as Serum 2 does when you assign one yourself.
+  A plate reverb's decay is the exception: Serum 2 splits it into decay and
+  pre-delay, so it is still removed and listed in the plan.
+
 ## 2.3.0 — 2026-12-28
 
 - Upgrading a Serum device to Serum 2 keeps its automation, clip envelopes and

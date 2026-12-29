@@ -590,20 +590,24 @@ def as_plugin(
     saved = _saved_patch(device, source)
     written: FormatState | None = None
     notices: tuple[str, ...] = ()
+    controls_map = converter.controls
     if saved is not None:
         converted = converter.convert(source.lift(saved, device.kind), device.saved_state.program_number)
         written, notices = target.lower(converted.patch, to_format), converted.notices
+        if converted.controller is not None and to_format is PluginKind.VST3:
+            written = dataclasses.replace(written, controller=converted.controller)
+        controls_map = converted.controls or controls_map
     target_id = target.plugin_format(to_format).id
     found = parameters(target_id.uid_fields) if isinstance(target_id, Vst3Id) else None
     if (
-        converter.controls is None
+        controls_map is None
         or device.kind not in (PluginKind.VST, PluginKind.VST3)
         or not isinstance(target_id, Vst3Id)
         or found is None
     ):
         return _rebuild(device, target, to_format, written, parameters, records, tuple(notices))
     convert = functools.partial(plain_values, target_id.uid_fields)
-    if (keeping := _kept(device, found, convert, controls_map=converter.controls)) is None:
+    if (keeping := _kept(device, found, convert, controls_map=controls_map)) is None:
         return _rebuild(device, target, to_format, written, parameters, records, tuple(notices))
     kept, in_place, losses = keeping
     rebuild = _rebuild(device, target, to_format, written, parameters, records, tuple(notices), losses=losses)

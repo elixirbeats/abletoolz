@@ -52,12 +52,13 @@ import json
 import math
 import pathlib
 import struct
+from collections.abc import Callable
 from typing import Any
 
 import cbor2
 
 from abletoolz.plugins.converters import limitation
-from abletoolz.plugins.state.catalog import Converted, MappedControl, converter
+from abletoolz.plugins.state.catalog import ControlMap, Converted, MappedControl, converter
 from abletoolz.plugins.state.errors import StateTransformError
 from abletoolz.plugins.state.measured import MeasuredState, StateEvidence, StateRung
 from abletoolz.plugins.state.xfer import SerumChunk, XferJson
@@ -507,7 +508,10 @@ def convert(patch: bytes, *, lossy: bool = False) -> Converted:
         state = _baseline().with_body(cbor2.dumps(doc)).encode()
     except (ValueError, TypeError) as error:
         raise StateTransformError(f"the Serum 2 patch could not be written: {error}") from None
-    return Converted(state, tuple(notices))
+    bindings, fx_controls = _fx_slots(rack)
+    if not bindings:
+        return Converted(state, tuple(notices))
+    return Converted(state, tuple(notices), _controller(bindings), _with_fx(fx_controls))
 
 
 # -- Serum 1 -> Serum 2 automation / control map ------------------------------
@@ -530,8 +534,9 @@ def convert(patch: bytes, *, lossy: bool = False) -> Converted:
 #   Sub Param34..36): their VST3 plain ranges depend on the loaded patch (e.g.
 #   A WT Pos spans 1..frame_count), which normalizedParamToPlain without patch
 #   state cannot supply.
-# - FX rack controls: Serum 2's FX modules have no fixed VST3 parameter ids
-#   (only 16 unassigned generic FX Main Param slots).
+#
+# Serum 2's effects have no VST3 parameters of their own, so the FX controls a
+# set automates are bound to its FX Main Param slots instead (_FX_SLOTS below).
 
 
 def _clamp(x: float) -> float:
@@ -670,6 +675,77 @@ _SERUM_2_BY_NUMBER: dict[int, MappedControl] = {218: MappedControl(7000000)}
 def serum_control(number: int, name: str) -> MappedControl | None:
     """The Serum 2 VST3 parameter and normalized curve for Serum 1 control ``(number, name)``, or None."""
     return _SERUM_2_BY_NAME.get(name) or _SERUM_2_BY_NUMBER.get(number)
+
+
+# -- Serum 1 FX controls -> Serum 2 FX Main Param slots -------------------------
+#
+# Serum 2 has 16 FX Main Param slots (VST3 ids 17000000..17000015) and its
+# controller half binds each to one control of one effect, in
+# FXRack0/proxyParams: {slot: {"fxID": the effect's place in the rack,
+# "paramIndex": the control's place in that effect}}. Measured 2026-12-29 in
+# Serum2.vst3 2.1.5 hosted in pedalboard, on the effects as this converter writes
+# them: a bound slot takes the control's name ("FX 1: Rev Wet") and reads its
+# value, and the patch reads back the same as with no binding. Serum 2 devices
+# in the sets corpus bind slots the same way (Live keeps the bound name, "FX 22:
+# EQ Enable" for fxID 21, paramIndex 0). Serum 2 ignores a controller half that
+# holds the binding without its component, product and version.
+#
+# Each slot's normalized value against Serum 1's, 11 points per control: the
+# same value (max difference 3e-6, the tables' rounding) for all but FX Fil
+# Freq, whose Serum 2 range runs past Serum 1's top, where the importer stores
+# 160/171. Between them they are every Serum 1 FX control the sets corpus
+# automates or maps (11 devices each for the first four, 5 for the filter's
+# two). A plate reverb takes Decay as both its pre-delay and its decay, which
+# one slot cannot hold, and puts pre-delay at paramIndex 3, so Decay is bound
+# only on the hall reverb.
+_FX_SLOT_FIRST = 17000000
+_FX_FILTER_TOP = 160 / 171
+
+
+def _fx_filter_freq(x: float) -> float:
+    return _clamp(x) * _FX_FILTER_TOP
+
+
+# Serum 1 control -> (Serum 2 effect, paramIndex, normalized curve, a setting the effect must have).
+_FX_SLOTS: dict[str, tuple[str, int, Callable[[float], float] | None, tuple[str, str] | None]] = {
+    "Verb Wet": ("FXReverb", 1, None, None),
+    "Decay": ("FXReverb", 3, None, ("kParamType", "kHall")),
+    "Dist_Drv": ("FXDistortion", 2, None, None),
+    "Cho_Wet": ("FXChorus", 1, None, None),
+    "FX Fil Freq": ("FXFilter", 3, _fx_filter_freq, None),
+    "FX Fil Var": ("FXFilter", 6, None, None),
+}
+
+
+def _fx_slots(rack: list[dict[str, Any]]) -> tuple[dict[str, dict[str, int]], dict[str, MappedControl]]:
+    """The slot bindings for every Serum 1 FX control whose effect is in ``rack``, and those controls' map."""
+    places = {name: place for place, entry in enumerate(rack) for name in entry if name != "type"}
+    bindings: dict[str, dict[str, int]] = {}
+    controls: dict[str, MappedControl] = {}
+    for name, (effect, index, normalize, needs) in _FX_SLOTS.items():
+        place = places.get(effect)
+        if place is None or (needs is not None and rack[place][effect]["plainParams"].get(needs[0]) != needs[1]):
+            continue
+        slot = len(bindings)
+        bindings[str(slot)] = {"fxID": place, "paramIndex": index}
+        controls[name] = MappedControl(_FX_SLOT_FIRST + slot, normalize)
+    return bindings, controls
+
+
+def _controller(bindings: dict[str, dict[str, int]]) -> bytes:
+    """Serum 2's controller half holding ``bindings`` and nothing else: like the empty one, it carries no sound."""
+    base = _baseline()
+    fields = {**base.document, "component": "controller"}
+    header = json.dumps(fields, separators=(",", ":")).encode()
+    body = {key: fields[key] for key in ("component", "product", "version")} | {"FXRack0": {"proxyParams": bindings}}
+    return XferJson(header, 0, base.codec, b"").with_body(cbor2.dumps(body)).encode()
+
+
+def _with_fx(controls: dict[str, MappedControl]) -> ControlMap:
+    def control(number: int, name: str) -> MappedControl | None:
+        return serum_control(number, name) or controls.get(name)
+
+    return control
 
 
 @converter(
