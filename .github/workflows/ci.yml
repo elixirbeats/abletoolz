@@ -1,0 +1,73 @@
+name: CI
+
+# Tests the wheel a user installs, not the checkout, so a file the wheel leaves
+# out fails here instead of on PyPI. Publish reuses this run's wheel.
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+  workflow_call:
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install .[dev]
+      - run: ruff check .
+      - run: ruff format --check .
+      - run: mypy abletoolz
+
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: true  # plugin data and test fixtures live in Git LFS
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: |
+          python -m pip install build twine
+          python -m build
+          twine check dist/*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+
+  test:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-latest, python: "3.12"}
+          - {os: ubuntu-latest, python: "3.13"}
+          - {os: macos-latest, python: "3.12"}
+          - {os: windows-latest, python: "3.12"}
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+      - run: python -m pip install "$(ls dist/*.whl)[dev]"
+      # From test/, the checkout's abletoolz isn't importable, so the tests run against the installed wheel.
+      - working-directory: test
+        run: |
+          python -c "import abletoolz; assert 'site-packages' in abletoolz.__file__, abletoolz.__file__"
+          python -m pytest -q

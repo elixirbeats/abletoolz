@@ -21,7 +21,7 @@ _AUDIO_TOOLBOX_PATH = "/System/Library/Frameworks/AudioToolbox.framework/AudioTo
 
 
 class _AudioComponentDescription(ctypes.Structure):
-    _fields_ = [
+    _fields_ = [  # type: ignore[mutable-override]  # ctypes declares a structure by assigning _fields_ a list
         ("component_type", ctypes.c_uint32),
         ("component_subtype", ctypes.c_uint32),
         ("component_manufacturer", ctypes.c_uint32),
@@ -53,12 +53,13 @@ def audio_component_registered(identifier: AuIdentifier) -> bool:
     """Ask macOS whether an exact Audio Unit identity is registered."""
     if sys.platform != "darwin":
         return False
-    audio_toolbox = ctypes.CDLL(_AUDIO_TOOLBOX_PATH)
-    find_next = audio_toolbox.AudioComponentFindNext
-    find_next.argtypes = [ctypes.c_void_p, ctypes.POINTER(_AudioComponentDescription)]
-    find_next.restype = ctypes.c_void_p
-    description = _AudioComponentDescription(*identifier, 0, 0)
-    return find_next(None, ctypes.byref(description)) is not None
+    else:  # mypy checks the rest for that platform only
+        audio_toolbox = ctypes.CDLL(_AUDIO_TOOLBOX_PATH)
+        find_next = audio_toolbox.AudioComponentFindNext
+        find_next.argtypes = [ctypes.c_void_p, ctypes.POINTER(_AudioComponentDescription)]
+        find_next.restype = ctypes.c_void_p
+        description = _AudioComponentDescription(*identifier, 0, 0)
+        return find_next(None, ctypes.byref(description)) is not None
 
 
 def plist_declared_names(plist_path: pathlib.Path) -> set[str]:

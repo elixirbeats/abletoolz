@@ -58,10 +58,11 @@ version = {attr = "abletoolz.__version__"}
 
 [tool.setuptools.package-data]
 "abletoolz.data" = ["*.alc"]
-"abletoolz.plugins.state" = ["data/*.json", "data/*.state", "data/*.state.gz"]
-"abletoolz.plugins.converters" = ["data/*.json", "data/*.json.gz", "data/*.state"]
-"abletoolz.plugins" = ["data/*.json"]
-"abletoolz.schema" = ["data/*.json", "data/*.json.gz"]
+# Every file in a data/ folder ships: per-type patterns left new kinds of data out of the wheel.
+"abletoolz.plugins.state" = ["data/*"]
+"abletoolz.plugins.converters" = ["data/*"]
+"abletoolz.plugins" = ["data/*"]
+"abletoolz.schema" = ["data/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["test"]
@@ -70,6 +71,15 @@ testpaths = ["test"]
 strict = true
 python_version = "3.12"
 pretty = true
+warn_unreachable = true
+enable_error_code = [
+    "redundant-expr",
+    "truthy-bool",
+    "ignore-without-code",
+    "possibly-undefined",
+    "explicit-override",
+    "mutable-override",
+]
 # The project root is the only place a module name is counted from. Without
 # this, an editable install lets mypy reach the same file twice -- once through
 # the checkout and once through site-packages -- and it stops rather than guess.
@@ -77,7 +87,7 @@ explicit_package_bases = true
 mypy_path = "."
 
 [[tool.mypy.overrides]]
-module = ["colormath.*"]
+module = ["colormath.*", "win32_setctime"]
 ignore_missing_imports = true
 
 [tool.ruff]

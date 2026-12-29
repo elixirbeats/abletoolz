@@ -34,7 +34,7 @@ from abletoolz.plugins.state.errors import StateTransformError
 from abletoolz.plugins.state.measured import MeasuredState
 
 
-def _text(value: str, label: str) -> None:
+def _text(value: object, label: str) -> None:
     if not isinstance(value, str) or not value.strip():
         raise StateTransformError(f"{label} must be explicit")
 

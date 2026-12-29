@@ -67,7 +67,14 @@ def _carry(device: PluginDevice, choice: PluginChoice, target: Target, machine: 
     try:
         source, written = _map_by_id(choice.map_id), _map_by_id(target.map_id)
         if target.route is Route.FORMAT:
-            return as_format(device, source, target.format, parameters=machine.parameters, records=machine.vst2_records)
+            return as_format(
+                device,
+                source,
+                target.format,
+                parameters=machine.parameters,
+                records=machine.vst2_records,
+                plain_values=machine.plain_values,
+            )
         converter = _converter(source.id, written.id)
         return as_plugin(
             device,
@@ -77,6 +84,7 @@ def _carry(device: PluginDevice, choice: PluginChoice, target: Target, machine: 
             target.format,
             parameters=machine.parameters,
             records=machine.vst2_records,
+            plain_values=machine.plain_values,
         )
     except ValueError as error:  # StateTransformError, or a device the conversion cannot read
         return str(error)

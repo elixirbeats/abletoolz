@@ -1,0 +1,31 @@
+name: Plugin support
+description: A plugin abletoolz doesn't recognize, convert or relink yet
+labels: ["enhancement"]
+body:
+  - type: input
+    id: plugin
+    attributes:
+      label: Plugin
+      description: Name, vendor and version, as Live shows it.
+      placeholder: Serum 1.368 by Xfer Records
+    validations:
+      required: true
+  - type: dropdown
+    id: formats
+    attributes:
+      label: Formats in your sets
+      multiple: true
+      options: [VST2, VST3, Audio Unit]
+  - type: textarea
+    id: want
+    attributes:
+      label: What should happen
+      description: Convert it to another format or a newer version, find its samples, or something else.
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: What abletoolz printed
+      description: The output of `abletoolz plugins plan` or `--check-plugins` on a set with the plugin.
+      render: text

@@ -3,6 +3,25 @@
 User-facing changes and migration notes, newest first. Current usage belongs in
 the [README](README.md); `abletoolz --plugin-maps` prints plugin-by-plugin support.
 
+## 2.3.0 — 2026-12-28
+
+- Upgrading a Serum device to Serum 2 keeps its automation, clip envelopes and
+  MIDI and macro mappings on every control with a fixed Serum 2 counterpart,
+  renamed macros included. Effects rack controls and the controls whose range
+  depends on the loaded wavetable are removed and listed in the plan.
+- A VST2 device converted to the same plugin's installed VST3 keeps its
+  automation, clip envelopes and MIDI and macro mappings. Each control is
+  matched by name, or by number when both formats number them alike (a renamed
+  Serum macro), and its values are converted by the plugin into the VST3's
+  units; a control list arranged in Live keeps its order. Clip modulation
+  stays on controls the VST3 scales evenly. Controls the VST3 doesn't name,
+  and clip modulation on a control it scales along a curve, are removed and
+  listed in the plan.
+- iZotope Stutter Edit devices convert to Stutter Edit 2 with all 128 gestures:
+  stutter lengths, step and release settings and every effect Stutter Edit 1
+  has. The plan lists what is assumed rather than measured, such as curve
+  shapes and the position grid size, and leaves noise generator gestures empty.
+
 ## 2.2.2 — 2026-12-28
 
 - An install from PyPI carries every plugin data file. FabFilter Saturn, Volcano 2

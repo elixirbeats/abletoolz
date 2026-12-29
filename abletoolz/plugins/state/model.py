@@ -37,11 +37,12 @@ class EnumValue:
     name: str
 
     def __post_init__(self) -> None:
+        name: object = self.name  # built from data files, so checked rather than trusted
         if (
             type(self.value) is not int
             or not 0 <= self.value <= 0xFFFFFFFF
-            or not isinstance(self.name, str)
-            or not self.name.strip()
+            or not isinstance(name, str)
+            or not name.strip()
         ):
             raise StateTransformError("Enum values require an unsigned word and a name")
 

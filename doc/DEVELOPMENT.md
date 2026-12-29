@@ -29,8 +29,11 @@ Run the checks from the repository root with `.venv` activated:
 ```bash
 python -m pytest test
 python -m ruff check .
+python -m ruff format --check .
 python -m mypy abletoolz
 ```
+
+Every pull request runs the same checks on Linux, macOS and Windows, against the package as it would be installed from PyPI.
 
 ## Mapping a new plugin
 

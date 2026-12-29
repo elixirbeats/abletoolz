@@ -57,7 +57,7 @@ from typing import Any
 import cbor2
 
 from abletoolz.plugins.converters import limitation
-from abletoolz.plugins.state.catalog import Converted, converter
+from abletoolz.plugins.state.catalog import Converted, MappedControl, converter
 from abletoolz.plugins.state.errors import StateTransformError
 from abletoolz.plugins.state.measured import MeasuredState, StateEvidence, StateRung
 from abletoolz.plugins.state.xfer import SerumChunk, XferJson
@@ -246,29 +246,23 @@ def _lfo_switches(source: bytes, doc: dict[str, Any], kind: str) -> None:
     """Each LFO's tempo sync and mode; a free-running one crosses its rate, rise and delay in Hz and seconds."""
     switches = _data()["lfo_switches"]
     offsets = {control["serum1"]: control["offset"] for control in _data()["controls"]}
-    if kind == "blocks":
-        blocks = switches["blocks"]
-        count = switches["count"]
-    else:
-        flags = switches["flags"]
-        count = flags["count"]
+    blocks, flags = switches["blocks"], switches["flags"]
+    count = switches["count"] if kind == "blocks" else flags["count"]
     if kind != "blocks":
         for k in range(count, switches["count"]):
             doc.setdefault(f"LFO{k}", {}).setdefault("curveData", {})["loopbackPointNum"] = flags["loopback"]
     for k in range(count):
+        lfo = doc.setdefault(f"LFO{k}", {})
         if kind == "blocks":
             at = blocks["first"] + k * blocks["stride"]
             free, trig, env, anchored = (source[at + blocks[name]] for name in ("free", "trig", "env", "anchored"))
             dotted, triplets = source[at + blocks["dotted"]], source[at + blocks["triplets"]]
+            points, loopback = (_INT.unpack_from(source, at + blocks[name])[0] for name in ("points", "loopback"))
+            arrays = {name: at + blocks[name] for name in ("x", "y", "curve")}
+            shape = _lfo_shape(points, min(loopback, blocks["loopback_max"]), arrays, source)
         else:
             free, trig, env = (source[flags[name] + k] for name in ("free", "trig", "env"))
             anchored, dotted, triplets = 1, 0, 0
-        lfo = doc.setdefault(f"LFO{k}", {})
-        if kind == "blocks":
-            count, loopback = (_INT.unpack_from(source, at + blocks[name])[0] for name in ("points", "loopback"))
-            arrays = {name: at + blocks[name] for name in ("x", "y", "curve")}
-            shape = _lfo_shape(count, min(loopback, blocks["loopback_max"]), arrays, source)
-        else:
             arrays = {name: flags[name] + k * flags["stride"] for name in ("x", "y", "curve")}
             shape = _lfo_shape(source[flags["points"] + k], flags["loopback"], arrays, source)
         if shape is not None:
@@ -516,10 +510,173 @@ def convert(patch: bytes, *, lossy: bool = False) -> Converted:
     return Converted(state, tuple(notices))
 
 
+# -- Serum 1 -> Serum 2 automation / control map ------------------------------
+#
+# Measured 2026-12-28 against Serum2.vst3 (2.1.5) hosted in pedalboard (JUCE
+# host with IMessage support) and cross-checked against IEditController::
+# normalizedParamToPlain and 909 real Serum 2 devices in the Live sets corpus:
+#
+# - 113 static controls from serum1-to-serum2.json.gz (98 identity in normalized
+#   0..1, 7 switches, 2 stereo-width affine maps, 2 unison-count steps, Filter 1
+#   Type 96-of-108 menu, MasterVol power curve, Chaos 1/2 Rate power curve).
+# - 32 mod-matrix amounts ("Mod 1 amt" .. "Mod 32 amt" -> Mod 1..32 Amount,
+#   ids 6000000..6031000, linear -100..100, identity in normalized 0..1).
+# - Pitch Bend -> Pitch Bend (id 7, 0..1 identity).
+# - Serum 1 parameter number 218 -> Macro 1 (id 7000000) for renamed Macro 1
+#   slots (corpus: 12 "Macro 1", 76 "BP FILTER", 18 "STRENGHT", all at id 218).
+#
+# Excluded on purpose:
+# - 17 dynamic oscillator/noise/sub controls (A/B Param34..43, Noise Param34..37,
+#   Sub Param34..36): their VST3 plain ranges depend on the loaded patch (e.g.
+#   A WT Pos spans 1..frame_count), which normalizedParamToPlain without patch
+#   state cannot supply.
+# - FX rack controls: Serum 2's FX modules have no fixed VST3 parameter ids
+#   (only 16 unassigned generic FX Main Param slots).
+
+
+def _clamp(x: float) -> float:
+    return min(max(x, 0.0), 1.0)
+
+
+def _switch(x: float) -> float:
+    return 1.0 if x >= 0.5 else 0.0
+
+
+def _uni_width(x: float) -> float:
+    return 0.5 + 0.5 * _clamp(x)
+
+
+def _unison(x: float) -> float:
+    return round(_clamp(x) * 15) / 15
+
+
+def _filter_type(x: float) -> float:
+    return round(_clamp(x) * 95) / 107
+
+
+# Measured across 65 points in Serum 2: max residual 1.25e-7.
+_MAIN_VOL_TOP = 0.9242007
+
+
+def _main_vol(x: float) -> float:
+    return _MAIN_VOL_TOP * math.pow(_clamp(x), 1.5)
+
+
+# Serum 1 Chaos Rate is 100 x^5 Hz; Serum 2 LFO 9/10 Rate is 100 u^4 Hz (max residual 2.8e-8).
+def _chaos_rate(x: float) -> float:
+    return math.pow(_clamp(x), 1.25)
+
+
+_SERUM_2_BY_NAME: dict[str, MappedControl] = {
+    # Global
+    "MasterVol": MappedControl(0, _main_vol),
+    "Mast.Tun": MappedControl(1),
+    "Amp.": MappedControl(2),
+    "PortTime": MappedControl(3),
+    "PortCurve": MappedControl(4),
+    "Bend U": MappedControl(5),
+    "Bend D": MappedControl(6),
+    "Pitch Bend": MappedControl(7),
+    "Mod Wheel": MappedControl(8),
+    # Oscillator A
+    "Osc A On": MappedControl(1000000, _switch),
+    "A Vol": MappedControl(1000001),
+    "A Pan": MappedControl(1000002),
+    "A Octave": MappedControl(1000003),
+    "A Semi": MappedControl(1000004),
+    "A Fine": MappedControl(1000005),
+    "A CoarsePit": MappedControl(1000006),
+    "OscAPitchTrack": MappedControl(1000009, _switch),
+    "A Unison": MappedControl(1000024, _unison),
+    "A Uni Stack": MappedControl(1000025),
+    "A UniDet": MappedControl(1000026),
+    "A UniBlend": MappedControl(1000027),
+    "A Uni LR": MappedControl(1000028, _uni_width),
+    "A Uni Warp": MappedControl(1000031),
+    # Oscillator B
+    "Osc B On": MappedControl(1001000, _switch),
+    "B Vol": MappedControl(1001001),
+    "B Pan": MappedControl(1001002),
+    "B Octave": MappedControl(1001003),
+    "B Semi": MappedControl(1001004),
+    "B Fine": MappedControl(1001005),
+    "B CoarsePit": MappedControl(1001006),
+    "OscBPitchTrack": MappedControl(1001009, _switch),
+    "B Unison": MappedControl(1001024, _unison),
+    "B Uni Stack": MappedControl(1001025),
+    "B UniDet": MappedControl(1001026),
+    "B UniBlend": MappedControl(1001027),
+    "B Uni LR": MappedControl(1001028, _uni_width),
+    "B Uni Warp": MappedControl(1001031),
+    # Noise & Sub
+    "Osc N On": MappedControl(1003000, _switch),
+    "Noise Level": MappedControl(1003001),
+    "Noise Pan": MappedControl(1003002),
+    "Osc S On": MappedControl(1004000, _switch),
+    "Sub Osc Level": MappedControl(1004001),
+    "Sub Osc Pan": MappedControl(1004002),
+    "SubOscOctave": MappedControl(1004003),
+    # Voice Filter 1
+    "Filter On": MappedControl(2000000, _switch),
+    "Fil Mix": MappedControl(2000001),
+    "Fil Type": MappedControl(2000002, _filter_type),
+    "Fil Cutoff": MappedControl(2000003),
+    "Fil Reso": MappedControl(2000004),
+    "Fil Driv": MappedControl(2000005),
+    "Fil Var": MappedControl(2000006),
+    "Fil Stereo": MappedControl(2000007),
+    # Envelopes 1-3
+    "Env1 Atk": MappedControl(3000000),
+    "Env1 Hold": MappedControl(3000001),
+    "Env1 Dec": MappedControl(3000002),
+    "Env1 Sus": MappedControl(3000003),
+    "Env1 Rel": MappedControl(3000004),
+    "A curve1": MappedControl(3000005),
+    "D curve1": MappedControl(3000006),
+    "R curve1": MappedControl(3000007),
+    "Env2 Atk": MappedControl(3001000),
+    "Env2 Hld": MappedControl(3001001),
+    "Env2 Dec": MappedControl(3001002),
+    "Env2 Sus": MappedControl(3001003),
+    "Env2 Rel": MappedControl(3001004),
+    "A curve2": MappedControl(3001005),
+    "D curve2": MappedControl(3001006),
+    "R curve2": MappedControl(3001007),
+    "Env3 Atk": MappedControl(3002000),
+    "Env3 Hld": MappedControl(3002001),
+    "Env3 Dec": MappedControl(3002002),
+    "Env3 Sus": MappedControl(3002003),
+    "Env3 Rel": MappedControl(3002004),
+    "A curve3": MappedControl(3002005),
+    "D curve3": MappedControl(3002006),
+    "R curve3": MappedControl(3002007),
+    # LFOs 1-8 and Chaos 1-2 (LFO 9-10)
+    **{f"LFO{i} Rate": MappedControl(4000000 + (i - 1) * 1000) for i in range(1, 9)},
+    **{f"LFO{i} smooth": MappedControl(4000001 + (i - 1) * 1000) for i in range(1, 9)},
+    **{f"LFO{i} Rise": MappedControl(4000002 + (i - 1) * 1000) for i in range(1, 9)},
+    **{f"LFO{i} Delay": MappedControl(4000003 + (i - 1) * 1000) for i in range(1, 9)},
+    "Chaos1 Rate": MappedControl(4008000, _chaos_rate),
+    "Chaos2 Rate": MappedControl(4009000, _chaos_rate),
+    # Mod Matrix 1-32 amounts
+    **{f"Mod {i} amt": MappedControl(6000000 + (i - 1) * 1000) for i in range(1, _SLOT_COUNT + 1)},
+    # Macros 1-4
+    **{f"Macro {i}": MappedControl(7000000 + (i - 1) * 1000) for i in range(1, 5)},
+}
+
+# Renamed Macro 1 slots still carry Serum 1's parameter number 218.
+_SERUM_2_BY_NUMBER: dict[int, MappedControl] = {218: MappedControl(7000000)}
+
+
+def serum_control(number: int, name: str) -> MappedControl | None:
+    """The Serum 2 VST3 parameter and normalized curve for Serum 1 control ``(number, name)``, or None."""
+    return _SERUM_2_BY_NAME.get(name) or _SERUM_2_BY_NUMBER.get(number)
+
+
 @converter(
     "xfer.serum",
     "xfer.serum-2",
     MeasuredState(StateRung.RE_ENCODE, (StateEvidence.HOSTED,), datetime.date(2026, 10, 29)),
+    controls=serum_control,
 )
 def serum_into_serum_2(patch: bytes, program: int | None) -> Converted:
     """A Serum chunk as Serum 2's patch. ``program`` is not used: the chunk is the patch."""

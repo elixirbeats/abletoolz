@@ -79,24 +79,48 @@ def write_live_list(parameters: ET.Element, listed: tuple[Vst3Parameter, ...]) -
     """
     for position, slot in enumerate(parameters):
         if position >= len(listed):
-            _set(slot, Tag.PARAMETER_ID, str(UNASSIGNED))
-            _set(slot, Tag.VISUAL_INDEX, str(UNASSIGNED_VISUAL_INDEX))
+            unassign(slot)
             continue
         parameter = listed[position]
-        low, high = number_value(parameter.minimum), number_value(parameter.maximum)
-        if slot.find(Tag.PARAMETER_NAME) is None:  # Live 9.0 sometimes writes none; every later Live writes it first
-            name = ET.Element(Tag.PARAMETER_NAME)
-            name.tail = slot.text
-            slot.insert(0, name)
-        _set(slot, Tag.PARAMETER_NAME, parameter.title)
-        _set(slot, Tag.PARAMETER_ID, str(parameter.id))
+        fill_slot(slot, parameter, parameter.default, parameter.minimum, parameter.maximum)
         _set(slot, Tag.VISUAL_INDEX, str(position))
-        _set(slot, path(Tag.PARAMETER_VALUE, Tag.MANUAL), number_value(parameter.default))
-        _set(slot, path(Tag.PARAMETER_VALUE, Tag.MIDI_CONTROLLER_RANGE, Tag.RANGE_MIN), low)
-        _set(slot, path(Tag.PARAMETER_VALUE, Tag.MIDI_CONTROLLER_RANGE, Tag.RANGE_MAX), high)
-        # Live 12 writes a last user range; most Live 10 and 11 slots have none.
-        _set(slot, path(Tag.LAST_USER_RANGE, Tag.RANGE_FIRST), low, optional=True)
-        _set(slot, path(Tag.LAST_USER_RANGE, Tag.RANGE_LAST), high, optional=True)
+
+
+def fill_slot(slot: ET.Element, parameter: Vst3Parameter, manual: float, low: float, high: float) -> None:
+    """Make ``slot`` name ``parameter``, set to ``manual``, mapped over ``low`` to ``high``, all in its own units."""
+    if slot.find(Tag.PARAMETER_NAME) is None:  # Live 9.0 sometimes writes none; every later Live writes it first
+        name = ET.Element(Tag.PARAMETER_NAME)
+        name.tail = slot.text
+        slot.insert(0, name)
+    _set(slot, Tag.PARAMETER_NAME, parameter.title)
+    _set(slot, Tag.PARAMETER_ID, str(parameter.id))
+    _set(slot, path(Tag.PARAMETER_VALUE, Tag.MANUAL), number_value(manual))
+    _set(slot, path(Tag.PARAMETER_VALUE, Tag.MIDI_CONTROLLER_RANGE, Tag.RANGE_MIN), number_value(low))
+    _set(slot, path(Tag.PARAMETER_VALUE, Tag.MIDI_CONTROLLER_RANGE, Tag.RANGE_MAX), number_value(high))
+    # Live 12 writes a last user range; most Live 10 and 11 slots have none.
+    _set(slot, path(Tag.LAST_USER_RANGE, Tag.RANGE_FIRST), number_value(low), optional=True)
+    _set(slot, path(Tag.LAST_USER_RANGE, Tag.RANGE_LAST), number_value(high), optional=True)
+
+
+def unassign(slot: ET.Element) -> None:
+    """Leave ``slot`` naming no parameter."""
+    _set(slot, Tag.PARAMETER_ID, str(UNASSIGNED))
+    _set(slot, Tag.VISUAL_INDEX, str(UNASSIGNED_VISUAL_INDEX))
+
+
+def target_ids(slot: ET.Element) -> tuple[str, str]:
+    """The ids of ``slot``'s automation and modulation targets: what envelopes and the rest of the set point at."""
+    automation = slot.find(path(Tag.PARAMETER_VALUE, Tag.AUTOMATION_TARGET))
+    modulation = slot.find(path(Tag.PARAMETER_VALUE, Tag.MODULATION_TARGET))
+    if automation is None or modulation is None:
+        raise StateTransformError("A parameter slot has no automation or modulation target, which every VST slot has")
+    return automation.get(Attr.ID, ""), modulation.get(Attr.ID, "")
+
+
+def set_target_ids(slot: ET.Element, ids: tuple[str, str]) -> None:
+    """Give ``slot`` these automation and modulation target ids."""
+    for tag, value in zip((Tag.AUTOMATION_TARGET, Tag.MODULATION_TARGET), ids, strict=True):
+        get_element(slot, path(Tag.PARAMETER_VALUE, tag)).set(Attr.ID, value)
 
 
 def as_vst_slots(parameters: ET.Element, root: ET.Element) -> None:

@@ -12,6 +12,7 @@ from abletoolz.plugins.converters import arturia_v2 as _arturia_v2_conversions  
 from abletoolz.plugins.converters import cs_80_v as _cs_80_v_conversion  # noqa: F401
 from abletoolz.plugins.converters import fabfilter as _fabfilter_conversions  # noqa: F401
 from abletoolz.plugins.converters import izotope_ozone as _ozone_conversion  # noqa: F401
+from abletoolz.plugins.converters import izotope_stutter_edit as _stutter_edit_conversion  # noqa: F401
 from abletoolz.plugins.converters import izotope_trash as _trash_conversion  # noqa: F401
 from abletoolz.plugins.converters import korg_ms20 as _korg_ms20_conversion  # noqa: F401
 from abletoolz.plugins.converters import lounge_lizard as _lounge_lizard_conversion  # noqa: F401
@@ -34,6 +35,7 @@ from abletoolz.plugins.state import (  # noqa: F401
     goodhertz,
     izotope,
     izotope_ozone,
+    izotope_stutter_edit,
     izotope_trash,
     izotope_trash2,
     keyscape,

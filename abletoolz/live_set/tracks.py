@@ -5,7 +5,7 @@ from __future__ import annotations
 import enum
 import logging
 from collections.abc import Iterable, Iterator
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, override
 from xml.etree import ElementTree as ET
 
 from abletoolz.elements import get_element
@@ -91,6 +91,7 @@ class AbletonTrack:
             # with no automation lanes to fold) is unfolded.
             self.unfolded = "false" if self._raw(Mixer.IS_FOLDED) == "true" else "true"
 
+    @override
     def __str__(self) -> str:
         """Plain track summary; colorized rendering lives in console."""
         return (
