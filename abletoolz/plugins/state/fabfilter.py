@@ -8,14 +8,15 @@ Pro-G between host formats.
 Two chunk generations
 ---------------------
 The older products -- Pro-Q 1 and 2, Pro-C 1 and 2, Pro-L 1, Pro-R, Pro-G, Pro-MB,
-Micro, Saturn 1, Timeless 2, Volcano 2 -- expose no chunk of their own. What an
+Micro, One, Simplon, Saturn 1, Timeless 2, Volcano 2 -- expose no chunk of their own. What an
 ``.als`` stores for them is therefore the host's own stored-parameter bank,
 which is nothing to do with FabFilter and lives in
 :mod:`abletoolz.plugins.state.fxbk`; what their VST3 writes is the
 ``FabF`` container, which only a derived table writes and so lives in
 :mod:`abletoolz.plugins.state.derived`.
 
-The current products -- Pro-Q 3, Saturn 2, Timeless 3, Volcano 3 -- expose a real
+The current products -- Pro-Q 3 and 4, Pro-R 2, Saturn 2, Timeless 3, Twin 3,
+Volcano 3 -- expose a real
 chunk instead: ``FFBS``, a version, a count, that many float32 in the plugin's
 own units, and a tail. That is :class:`FfbsState`. Inside a VST2 chunk the tail
 is the editor's state; inside a VST3 ``ProcessorState`` it is a twelve byte
@@ -75,13 +76,20 @@ from abletoolz.plugins.state.audio_unit import (
     ClassInfo,
     parameter_snapshot,
 )
-from abletoolz.plugins.state.catalog import register
+from abletoolz.plugins.state.catalog import CATALOG, register
 from abletoolz.plugins.state.derived import DERIVED_TABLES, DerivedTable, FabfState, read_derived_table
 from abletoolz.plugins.state.errors import StateTransformError
-from abletoolz.plugins.state.framings import VERBATIM
+from abletoolz.plugins.state.framings import VERBATIM, Unseen
 from abletoolz.plugins.state.fxbk import LEGACY_NAME_BYTES, LegacyBank
-from abletoolz.plugins.state.measured import MeasuredState, StateEvidence, StateRung
-from abletoolz.plugins.state.plugin_map import Layout, PluginFormat, PluginMap
+from abletoolz.plugins.state.measured import (
+    HOSTED_REFRAME,
+    MIGRATION_REFUSED,
+    UNMEASURED,
+    MeasuredState,
+    StateEvidence,
+    StateRung,
+)
+from abletoolz.plugins.state.plugin_map import Layout, PluginFormat, PluginMap, refused
 
 # Length-prefixed fields run through every FabFilter format: a little-endian
 # word, then that many bytes.
@@ -92,9 +100,8 @@ _I32 = struct.Struct("<i")
 # -- cutting a VST2 chunk in half -------------------------------------------
 
 # The 4CC each FFBS-generation FabFilter product's editor state begins with, read
-# off the plugins themselves on 2026-08-13. Inside a VST2 chunk the same magic is
-# where the processor's half ends.
-_FABFILTER_EDITOR_MAGIC = (b"FV3l", b"FQ3p", b"FQ4p", b"F3Ts", b"FS2a")
+# off the plugins themselves. Inside a VST2 chunk the same magic is where the processor's half ends.
+_FABFILTER_EDITOR_MAGIC = (b"FV3l", b"FQ3p", b"FQ4p", b"F3Ts", b"FS2a", b"FR2p", b"FT3i")
 
 # What a FabFilter VST3 puts after its processor state and a VST2 chunk does not.
 # Written rather than moved by a re-encode, which has no chunk to cut it off.
@@ -126,6 +133,7 @@ class FfbsVst3:
     Only this direction is measured.
     """
 
+    @refused
     def lift(self, state: bytes) -> bytes:
         raise StateTransformError("Rebuilding a FabFilter VST2 chunk from its VST3 halves is not measured")
 
@@ -194,6 +202,9 @@ PRO_Q3_EDITOR_MAGIC = b"FQ3p"
 SATURN_2_EDITOR_MAGIC = b"FS2a"
 VOLCANO_3_EDITOR_MAGIC = b"FV3l"
 TIMELESS_3_EDITOR_MAGIC = b"F3Ts"
+PRO_Q4_EDITOR_MAGIC = b"FQ4p"
+PRO_R_2_EDITOR_MAGIC = b"FR2p"
+TWIN_3_EDITOR_MAGIC = b"FT3i"
 
 # The version every editor state measured declares. Nothing to do with the FFBS
 # processor version, which is 1.
@@ -443,6 +454,7 @@ class DerivedFabF:
 
     table: DerivedTable
 
+    @refused
     def lift(self, state: bytes) -> bytes:
         raise StateTransformError(f"Rebuilding a {self.table.product} VST2 bank from its VST3 state is not measured")
 
@@ -595,6 +607,31 @@ def volcano_3() -> PluginMap:
     )
 
 
+# Pro-Q 4, Pro-R 2 and Twin 3 split their VST2 chunk the same way, and each VST3 reads the halves back exactly.
+# key, name, VST2 UniqueId, VST3 uid, editor magic
+_LATER_FFBS = (
+    ("pro-q-4", "Pro-Q 4", 1179726960, (-313016974, 1549813374, -1504849164, 7703407), PRO_Q4_EDITOR_MAGIC),
+    ("pro-r-2", "Pro-R 2", 1179791984, (1617987388, -2144711929, -1883215179, 1167152361), PRO_R_2_EDITOR_MAGIC),
+    ("twin-3", "Twin 3", 1179923305, (-1850793586, 286934219, -1409353781, 106950999), TWIN_3_EDITOR_MAGIC),
+)
+for _key, _name, _vst2_id, _vst3_id, _magic in _LATER_FFBS:
+    _plan = _key.replace("-", "_")
+    register(
+        functools.partial(
+            _ffbs_plugin,
+            _key,
+            f"FabFilter {_name}",
+            _vst2_id,
+            _name,
+            _vst3_id,
+            HOSTED_REFRAME,
+            FfbsControllerState(_magic),
+            vst2_plan=f"{_plan}_vst2",
+            vst3_plan=f"{_plan}_vst3",
+        )
+    )
+
+
 def _host_bank_plugin(
     key: str, name: str, unique_id: int, parameters: int, plan_name: str, *, later: tuple[int, ...] = ()
 ) -> PluginMap:
@@ -629,6 +666,18 @@ def pro_q_2() -> PluginMap:
 
 # Pro-C 1's banks are a name and 31 floats, and the original x86 VST2 reports 31 controls.
 PRO_C1_PARAMETERS = 31
+
+
+# None of the newer versions reads these patches. A Pro-C to Pro-C 2 re-encode was written and withdrawn: the two
+# Threshold curves differ.
+for _name in (
+    "FabFilter Volcano 2",
+    "FabFilter Timeless 2",
+    "FabFilter Saturn",
+    "FabFilter Pro-C",
+    "FabFilter Pro-C.64",
+):
+    CATALOG.add_migration(_name, MIGRATION_REFUSED)
 
 
 @register
@@ -734,6 +783,7 @@ def _derived_plugin(
     *,
     vst2_plan: str,
     vst3_plan: str,
+    numbered_alike: bool = False,
 ) -> PluginMap:
     """A FabF-generation FabFilter: the VST2 holds the host's bank, the VST3 what the derived table writes."""
     vst2 = PluginFormat(Vst2Id(vst2_id), name, VERBATIM, measured, plan_name=vst2_plan)
@@ -749,6 +799,7 @@ def _derived_plugin(
         vst2=vst2,
         vst3=vst3,
         layouts=(_bank_of(len(table.parameters)),),
+        numbered_alike=numbered_alike,
     )
 
 
@@ -781,7 +832,7 @@ def pro_c_2() -> PluginMap:
         registration=AuRegistration("FabFilter", 2),
         plan_name="pro_c_2_au",
     )
-    return dataclasses.replace(plugin, au=au_format)
+    return dataclasses.replace(plugin, au=au_format, numbered_alike=True)
 
 
 # Pro-L 2, Pro-MB and Pro-G had their tables derived on 2026-08-13 and were
@@ -813,6 +864,7 @@ def pro_l_2() -> PluginMap:
         _DERIVED_CHECKED,
         vst2_plan="pro_l_2_vst2",
         vst3_plan="pro_l_2_vst3",
+        numbered_alike=True,
     )
 
 
@@ -845,6 +897,7 @@ def pro_g() -> PluginMap:
         _DERIVED_CHECKED,
         vst2_plan="pro_g_vst2",
         vst3_plan="pro_g_vst3",
+        numbered_alike=True,
     )
 
 
@@ -871,3 +924,71 @@ def pro_ds() -> PluginMap:
         vst2_plan="pro_ds_vst2",
         vst3_plan="pro_ds_vst3",
     )
+
+
+def _unmeasured_plugin(
+    key: str,
+    short_name: str,
+    vst2_id: int,
+    plan: str,
+    vst3_id: tuple[int, int, int, int] | None = None,
+    banks: tuple[int, ...] = (),
+    controller: ConstantControllerState | None = None,
+) -> PluginMap:
+    """A FabFilter whose crossing nobody has measured: its formats by identity, and the bank sizes seen.
+
+    A VST2 "(Mono)" build has no VST3 of its own: the VST3 handles mono and stereo in one plugin. A FabF VST3
+    with no derived table stores the plugin's own units where the VST2 stores normalized values, so until the
+    curve between them is measured its state is neither read nor written.
+    """
+    name = f"FabFilter {short_name}"
+    return PluginMap(
+        id=f"fabfilter.{key}",
+        name=name,
+        version=None,
+        scope="VST2 mono build, identity only"
+        if vst3_id is None
+        else f"VST2 host bank of {' or '.join(map(str, banks))} parameters; VST3 FabF state, no derived table",
+        vendor="FabFilter",
+        vst2=PluginFormat(Vst2Id(vst2_id), name, VERBATIM, UNMEASURED, plan_name=f"{plan}_vst2"),
+        vst3=None
+        if vst3_id is None
+        else PluginFormat(
+            Vst3Id(vst3_id), short_name, Unseen(short_name), UNMEASURED, controller, plan_name=f"{plan}_vst3"
+        ),
+        layouts=tuple(_bank_of(count) for count in banks),
+    )
+
+
+_MONO = (
+    ("micro-mono", "Micro (Mono)", 1179478322, "fabfilter_micro_mono"),
+    ("pro-c-2-mono", "Pro-C 2 (Mono)", 1178808882, "pro_c_2_mono"),
+    ("pro-ds-mono", "Pro-DS (Mono)", 1179669298, "pro_ds_mono"),
+    ("pro-g-mono", "Pro-G (Mono)", 1179666226, "pro_g_mono"),
+    ("pro-mb-mono", "Pro-MB (Mono)", 1179667762, "pro_mb_mono"),
+    ("pro-r-mono", "Pro-R (Mono)", 1179669042, "pro_r_mono"),
+)
+for _mono in _MONO:
+    register(functools.partial(_unmeasured_plugin, *_mono))
+
+# Pro-R, One, Simplon and Micro: the VST2 bank and the VST3 FabF state hold the same parameters.
+# key, name, VST2 UniqueId, plan name, VST3 uid, bank sizes
+_UNDERIVED = (
+    ("one", "One", 1179004977, "fabfilter_one", (-1841234880, 281888160, -1210396982, -574428806), (31,)),
+    ("simplon", "Simplon", 1179871597, "simplon", (857207920, 1441286116, -1989453374, 461651886), (19,)),
+    ("micro", "Micro", 1179478371, "fabfilter_micro", (1964702772, 356732092, -1435277526, 278651135), (8, 9)),
+)
+for _row in _UNDERIVED:
+    register(functools.partial(_unmeasured_plugin, *_row))
+register(
+    functools.partial(
+        _unmeasured_plugin,
+        "pro-r",
+        "Pro-R",
+        1179669106,
+        "pro_r",
+        (57586992, 710480354, -1568575481, 1653108891),
+        (85,),
+        FABFILTER_CONSTANT_CONTROLLER,
+    )
+)

@@ -31,7 +31,7 @@ from typing import Protocol
 from abletoolz.plugins.container.controller import ControllerState
 from abletoolz.plugins.identity.ids import AuId, AuRegistration, PluginKind, StoredId, Vst2Id, Vst3Id
 from abletoolz.plugins.state.errors import StateTransformError
-from abletoolz.plugins.state.measured import MeasuredState
+from abletoolz.plugins.state.measured import MeasuredState, StateRung
 
 
 def _text(value: object, label: str) -> None:
@@ -60,12 +60,21 @@ class Framing(Protocol):
     ``lift`` takes what a device of this format saved to the plugin's own patch,
     and ``lower`` writes the plugin's own patch as this format's state. A
     direction nobody has measured raises :class:`StateTransformError` rather
-    than guessing.
+    than guessing, and is marked :func:`refused`.
     """
 
     def lift(self, state: bytes) -> bytes: ...
 
     def lower(self, patch: bytes) -> bytes: ...
+
+
+_REFUSED: set[Callable[..., bytes]] = set()
+
+
+def refused[D: Callable[..., bytes]](direction: D) -> D:
+    """Marks a framing's ``lift`` or ``lower`` that always refuses, so no plan offers a swap through it."""
+    _REFUSED.add(direction)
+    return direction
 
 
 @dataclass(frozen=True, slots=True)
@@ -161,7 +170,9 @@ class PluginMap:
     A missing version means the product release is unknown; formats and scope
     still bound the measurements. Fingerprints describe the evidence; callers
     enforce binary compatibility. ``file_paths`` is None for a plugin whose
-    patch names no files on disk, which is nearly all of them.
+    patch names no files on disk, which is nearly all of them. ``numbered_alike``
+    is whether its VST2 numbers every control by the control's VST3 id, so
+    automation can follow a control by number when its name doesn't match.
     """
 
     id: str
@@ -175,6 +186,7 @@ class PluginMap:
     layouts: tuple[Layout, ...] = ()
     binary_sha256: tuple[str, ...] = ()
     file_paths: FilePaths | None = None
+    numbered_alike: bool = False
 
     def __post_init__(self) -> None:
         _text(self.id, "Plugin-map ID")
@@ -215,11 +227,16 @@ class PluginMap:
     def can_write(self, kind: PluginKind) -> bool:
         """Whether this plugin's patch can be written for a device of ``kind`` at all."""
         plugin_format = self.formats.get(kind)
-        if plugin_format is None:
+        if plugin_format is None or type(plugin_format.framing).lower in _REFUSED:
             return False
         if kind is PluginKind.AU:
             return plugin_format.registration is not None
         return kind is not PluginKind.VST3 or plugin_format.controller is not None
+
+    def can_read(self, kind: PluginKind) -> bool:
+        """Whether this plugin's patch can be read out of a device of ``kind`` at all."""
+        plugin_format = self.formats.get(kind)
+        return plugin_format is not None and type(plugin_format.framing).lift not in _REFUSED
 
     def lift(self, saved: FormatState, source: PluginKind) -> bytes:
         """The plugin's own patch inside ``saved``, held by a device of ``source``.
@@ -242,7 +259,14 @@ class PluginMap:
         return FormatState(to_format.framing.lower(patch), controller)
 
     def cross(self, saved: FormatState, source: PluginKind, target: PluginKind) -> FormatState:
-        """``saved``, held by a device of ``source``, as a device of ``target`` holds it."""
+        """``saved``, held by a device of ``source``, as a device of ``target`` holds it.
+
+        Refused when either format's state is not measured: a copy nobody has
+        checked may be a patch the other format will not load.
+        """
+        for kind in (source, target):
+            if self.plugin_format(kind).measured.rung is StateRung.UNKNOWN:
+                raise StateTransformError(f"{self.name}'s {kind.value} state is not measured")
         self._writable(target)
         return self.lower(self.lift(saved, source), target)
 

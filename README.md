@@ -160,48 +160,76 @@ Arrows show implemented directions, not every format the plugin itself ships in.
 | Arturia CS-80V, CS-80 V2 | None | — | → CS-80 V3 VST3 or VST2 | — |
 | Arturia Piano V2, Wurli V2, ARP 2600 V2, Prophet V2, Modular V2 | None | — | → their V3 VST3 or VST2 | — |
 | Arturia Analog Lab 3, Analog Lab 4 | None | — | → Analog Lab V VST2 | — |
-| Arturia Mini V3, Prophet V3, Prophet-5 V, MS-20 V, CS-80 V3 | VST2 ↔ VST3; CS-80 V3: AU → VST3 or VST2, VST2 → AU | VST2 → VST3 | None | — |
-| Arturia Chorus JUN-6, Dist TUBE-CULTURE | VST3 ↔ AU | — | None | — |
+| Arturia Mini V3, Prophet V3, Prophet-5 V, MS-20 V, CS-80 V3 | VST2 → VST3; CS-80 V3: AU → VST3 or VST2, VST2 → AU | VST2 → VST3 | None | — |
+| Arturia Chorus JUN-6 | VST3 ↔ AU | — | None | — |
+| Arturia Dist TUBE-CULTURE | Between VST2, VST3 and AU, any direction | VST2 → VST3 (unmeasured) | None | — |
+| Arturia Comp FET-76, Dist OPAMP-21, Rev INTENSITY, Rev PLATE-140, Rev SPRING-636, Tape MELLO-FI | VST2 ↔ VST3 | VST2 → VST3 (unmeasured) | None | — |
+| Arturia Jun-6 V, Jup-8 V4, OP-Xa V | VST3 → VST2 | — | None | — |
+| Arturia Emulator II V | VST3 → VST2 | — | None | Report sample references; manual repair |
 | Arturia CMI V | None | — | None | Relink samples |
+| Arturia Pigments | None | — | None | Report sample references; manual repair |
 | Audio Damage Ratshack Reverb 2, DubStation 1.5, Discord 3 | None | — | None; mapped | — |
 | Camel Audio CamelPhat 3 | None | — | None; mapped | — |
+| Cableguys ShaperBox 3; Cherry Audio Surrealistic MG-1 Plus | VST2 ↔ VST3 | VST2 → VST3 (unmeasured) | None | — |
 | Devious Machines Texture | VST2 ↔ VST3 | VST2 → VST3 | None | Relink samples |
+| Devious Machines Duck, Infiltrator, PitchMonster; Eventide Quadravox | VST2 ↔ VST3 | VST2 → VST3 (unmeasured) | None | — |
 | FabFilter Pro-Q, Pro-Q 2 | None | — | → Pro-Q 3 VST3 or VST2 | — |
 | FabFilter Pro-C (including SC), Pro-L | None | — | → Pro-C 2 / Pro-L 2 VST3 or VST2, respectively | — |
 | FabFilter Saturn, Volcano 2 | None | — | → Saturn 2 / Volcano 3 VST3 or VST2, respectively | — |
 | FabFilter Timeless 2 | VST2 ↔ VST3 | VST2 → VST3 (unmeasured) | → Timeless 3 VST3 or VST2 | — |
-| FabFilter Pro-C 2, Pro-DS, Pro-G, Pro-L 2, Pro-MB, Pro-Q 3, Saturn 2, Timeless 3, Volcano 3 | VST2 ↔ VST3; Pro-C 2: AU → VST3 or VST2, VST2 → AU | VST2 → VST3 | None | — |
+| FabFilter Pro-C 2, Pro-DS, Pro-G, Pro-L 2, Pro-MB, Pro-Q 3, Saturn 2, Timeless 3, Volcano 3 | VST2 → VST3; Pro-C 2: AU → VST3 or VST2, VST2 → AU | VST2 → VST3 | None | — |
+| FabFilter Pro-Q 4, Pro-R 2, Twin 3 | VST2 → VST3 | VST2 → VST3 (unmeasured) | None | — |
+| Future Audio Workshop SubLab | VST2 ↔ VST3 | VST2 → VST3 (unmeasured) | None | — |
 | Goodhertz Tupe 3 | VST2 ↔ VST3 | VST2 → VST3 | None | — |
+| Goodhertz Vulf Compressor 3 | VST2 ↔ VST3 | VST2 → VST3 (unmeasured) | None | — |
 | iZotope Ozone 8 Elements | None | — | → Ozone 9 VST2 | — |
 | iZotope Stutter Edit | None | — | → Stutter Edit 2 VST3 or VST2 | — |
 | iZotope Stutter Edit 2 | VST2 ↔ VST3 | VST2 → VST3 (unmeasured) | None | — |
 | iZotope Iris | None | — | None | Report sample references; manual repair |
 | iZotope Trash | None | — | → Trash 2 VST2 | — |
 | iZotope Ozone 9 Exciter | None | — | None; mapped state, VST3 writing incomplete | — |
+| iZotope Neutron 3, Neutron 3 Transient Shaper | VST2 → VST3 | VST2 → VST3 (unmeasured) | None | — |
 | Kilohearts kHs effects (listed below) | VST2 ↔ VST3 | VST2 → VST3 | None | — |
+| Kilohearts Disperser, Faturator, Multipass, Phase Plant, Slice EQ, Snap Heap | VST2 ↔ VST3 | VST2 → VST3 (unmeasured) | None | — |
 | KORG MS-20, Legacy Cell | None | — | → Arturia MS-20 V VST3 or VST2 (experimental) | — |
 | KORG MDE-X, Polysix, WAVESTATION | None | — | None; recognized only | — |
+| LHI Audio ST4b; Minimal Audio Rift | VST2 ↔ VST3 | VST2 → VST3 (unmeasured) | None | — |
 | Native Instruments Absynth 3 | None | — | → Absynth 5 VST2 | — |
 | Native Instruments Pro-53 | None | — | → Arturia Prophet-5 V VST3 or VST2 (approximations) | — |
 | Native Instruments Battery 4 | None | — | None | Relink samples and kits |
 | Native Instruments Kontakt 5, Kontakt 5 16out | None | — | None | Relink mapped instrument/library references |
-| Native Instruments Maschine 2, Maschine 2 FX | None | — | None | Relink samples, groups and sounds |
-| Native Instruments Reaktor 6 | None | — | None | Relink ensemble references |
+| Native Instruments Maschine 2 | VST2 ↔ VST3 | VST2 → VST3 (unmeasured) | None | Relink samples, groups and sounds |
+| Native Instruments Maschine 2 FX | None | — | None | Relink samples, groups and sounds |
+| Native Instruments Reaktor 6 | VST2 ↔ VST3 | VST2 → VST3 (unmeasured) | None | Relink ensemble references |
+| Native Instruments Driver, FM8, Replika, Solid Bus Comp, Solid Dynamics, Solid EQ, Supercharger, Transient Master | VST2 ↔ VST3 | VST2 → VST3 (unmeasured) | None | — |
 | Native Instruments Massive | None | — | None; mapped state, VST3 writing incomplete | — |
 | Ohm Force Ohmicide | None | — | → Ohmicide[S] VST3 or VST2 | — |
+| oeksound soothe2, spiff; Output Portal, Thermal; Plogue sforzando | VST2 ↔ VST3 | VST2 → VST3 (unmeasured) | None | — |
 | Serato Sample | VST2 ↔ VST3 | VST2 → VST3 | None | Relink samples |
+| schulz.audio Oszillos Mega Scope; Sonarworks SoundID Reference | VST2 ↔ VST3 | VST2 → VST3 (unmeasured) | None | — |
+| Sonic Charge Microtonic, Microtonic Multi, Synplant | None | — | None | Report patch and program references; manual repair |
 | Sonimus Satson Channel | None | — | None; mapped | — |
+| Soundtoys Crystallizer, Decapitator, EchoBoy Jr, FilterFreak 1 and 2, Little Plate, MicroShift, PhaseMistress, Tremolator | VST2 ↔ VST3 | VST2 → VST3 (unmeasured) | None | — |
+| Spectrasonics Omnisphere | VST2 ↔ VST3 | VST2 → VST3 (unmeasured) | None | — |
 | Subsonic Labs Wolfram | None | — | None; mapped | — |
 | Surge | None | — | → Surge XT VST3 / AU | — |
 | Surge XT, Surge XT Effects | VST3 ↔ AU | — | None | — |
+| Toontrack Superior Drummer 3 | VST2 ↔ VST3 | VST2 → VST3 (unmeasured) | None | — |
 | Twin Delay | None | — | None; mapped | — |
-| u-he Podolski | VST2 ↔ VST3 | VST2 → VST3 (unmeasured) | None | — |
+| u-he Diva, Podolski, Satin | VST2 ↔ VST3 | VST2 → VST3 (unmeasured) | None | — |
 | Valhalla Delay, FreqEcho, Plate, Room, Shimmer, Supermassive | Between VST2, VST3 and AU, any direction | VST2 → VST3 (unmeasured) | None | — |
+| Venn Audio V-Clip; Vital; Voxengo SPAN | VST2 ↔ VST3 | VST2 → VST3 (unmeasured) | None | — |
+| Waves F6-RTA, J37, Kramer Tape, MannyM TripleD, PuigChild 670, Reel ADT (and Live), Smack Attack, SSLChannel, SSLComp, SSLGChannel, Torque (and Live), all Stereo | VST2 → VST3 | VST2 → VST3 (unmeasured) | None | — |
+| Wavesfactory Cassette, Spectre, Trackspacer 2.5 | VST2 ↔ VST3 | VST2 → VST3 (unmeasured) | None | — |
 | xfadelooper | None | — | None | Relink samples |
+| XLN Audio Addictive Drums 2 | VST2 ↔ VST3 | VST2 → VST3 (unmeasured) | None | Report a missing user key map |
+| XLN Audio RC-20 Retro Color | VST2 ↔ VST3 | VST2 → VST3 (unmeasured) | None | — |
 | Xfer Serum | VST2 ↔ VST3; AU → VST2 or VST3 | VST2 → VST3; → Serum 2 VST3 | → Serum 2 VST3 / AU (experimental) | — |
 | Xfer Serum 2 | VST3 ↔ AU | — | None | Relink samples and referenced images |
 
-The kHs effects covered are 3-Band EQ, Bitcrush, Channel Mixer, Chorus, Clipper, Comb Filter, Compactor, Compressor, Convolver, Delay, Distortion, Dual Delay, Dynamics, Ensemble, Filter, Flanger, Formant Filter, Frequency Shifter, Gain, Gate, Haas, Ladder Filter, Limiter, Nonlinear Filter, Phase Distortion, Phaser, Pitch Shifter, Resonator, Reverb, Reverser, Ring Mod, Shaper, Stereo, Tape Stop, Trance Gate and Transient Shaper. Evidence varies across these maps; a listed implementation is not a claim that every patch has been auditioned.
+The kHs effects covered are 3-Band EQ, Bitcrush, Channel Mixer, Chorus, Clipper, Comb Filter, Compactor, Compressor, Convolver, Delay, Distortion, Dual Delay, Dynamics, Ensemble, Filter, Flanger, Formant Filter, Frequency Shifter, Gain, Gate, Haas, Ladder Filter, Limiter, Nonlinear Filter, Phase Distortion, Phaser, Pitch Shifter, Resonator, Reverb, Reverser, Ring Mod, Shaper, Stereo, Tape Stop, Trance Gate and Transient Shaper.
+
+Many swaps are read off saved sets rather than tested in the plugin, so listen to a converted device before trusting it. `abletoolz --plugin-maps` lists every plugin abletoolz knows, including about 230 it recognizes but can't swap.
 
 ### Make a plan, check it, then apply
 

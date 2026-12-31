@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-__version__ = "2.3.1"
+__version__ = "2.3.2"
 
 
 def __getattr__(name: str) -> Callable[..., int]:

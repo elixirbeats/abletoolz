@@ -60,6 +60,10 @@ from plugin_patches import (
     texture_wrapped,
     xfade,
 )
+from test_arturia_sample_paths import EMULATOR, LOOSE, PIGMENTS, archive
+from test_arturia_sample_paths import USER as ARTURIA_USER
+from test_sonic_charge_paths import KICK as MICROTONIC_KICK
+from test_sonic_charge_paths import MICROTONIC, MICROTONIC_MULTI, PATCH, PROGRAM, SYNPLANT, microtonic, synplant
 
 from abletoolz.live_set import AbletonSet
 from abletoolz.live_set.plugins import dump_device
@@ -67,6 +71,7 @@ from abletoolz.plugins.container.device import PluginDevice, PluginDevices
 from abletoolz.plugins.conversion import as_format, write
 from abletoolz.plugins.identity.ids import PluginKind, StoredId, Vst2Id, Vst3Id
 from abletoolz.plugins.identity.vst3_parameters import no_parameters
+from abletoolz.plugins.state import xln
 from abletoolz.plugins.state.all_plugins import CATALOG
 from abletoolz.plugins.state.errors import StateTransformError
 from abletoolz.plugins.state.plugin_map import FileRef
@@ -79,16 +84,22 @@ from abletoolz.samples.relink import Collector, Refusal
 
 # Every plugin map with file paths, and whether abletoolz rewrites them yet.
 WITH_PATHS = {
+    "Addictive Drums 2": False,
     "Battery 4": True,
     "CMI V": True,
+    "Emulator II V": False,
     "Kontakt 5": True,
     "Kontakt 5 16out": True,
     "MPC Essentials": False,
     "Maschine 2": True,
     "Maschine 2 FX": True,
+    "Microtonic": False,
+    "Microtonic Multi": False,
+    "Pigments": False,
     "Reaktor 6": True,
     "Serato Sample": True,
     "Serum 2": True,
+    "Synplant": False,
     "Texture": True,
     "iZotope Iris": False,
     "xfadelooper": True,
@@ -172,6 +183,24 @@ READS = [
     pytest.param(IRIS, iris(SWAMP, SINE), (FileRef(SWAMP), FileRef(SINE)), id="iZotope Iris, each layer's sample"),
     pytest.param(MPC, mpc(PROJECT), (FileRef(PROJECT, "project"),), id="MPC Essentials, its project"),
     pytest.param(SERUM_2, serum_2_sample(), (FileRef(SERUM_2_SAMPLE),), id="Serum 2, a sample oscillator's file"),
+    pytest.param(
+        PIGMENTS, archive(("Engine1_AudioSampleObject", ARTURIA_USER)), (FileRef(ARTURIA_USER),), id="Pigments"
+    ),
+    pytest.param(EMULATOR, archive(("KeyboardZone1_AudioSampleObject", LOOSE)), (FileRef(LOOSE),), id="Emulator II V"),
+    pytest.param(SYNPLANT, synplant({0: PATCH}), (FileRef(PATCH, "patch"),), id="Synplant, a program's patch"),
+    pytest.param(
+        MICROTONIC,
+        microtonic(PROGRAM, {0: MICROTONIC_KICK}),
+        (FileRef(PROGRAM, "program"), FileRef(MICROTONIC_KICK, "drum")),
+        id="Microtonic, its program and a drum",
+    ),
+    pytest.param(MICROTONIC_MULTI, microtonic(PROGRAM, {}), (FileRef(PROGRAM, "program"),), id="Microtonic Multi"),
+    pytest.param(
+        2017543218,
+        b"COTTAD2StateVersion\x008\x00keyMapCurrentSelection\x00My Kit.AD2Map\x00",
+        (FileRef(str(xln.KEY_MAP_FOLDER / "My Kit.AD2Map"), "key map"),),
+        id="Addictive Drums 2, its user key map",
+    ),
 ]
 
 

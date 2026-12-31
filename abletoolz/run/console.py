@@ -50,6 +50,8 @@ from abletoolz.plugins.plan import Plan, PluginChoice, SetOutcome
 from abletoolz.plugins.plan.model import entries
 from abletoolz.plugins.recovery_routes import RecoveryTarget
 from abletoolz.plugins.state.catalog import Catalog
+from abletoolz.plugins.state.measured import StateRung
+from abletoolz.plugins.state.plugin_map import PluginFormat, PluginMap
 from abletoolz.run.report import SetRecord
 
 logger = logging.getLogger(__name__)
@@ -332,6 +334,13 @@ def render_tracks(tracks: list[AbletonTrack]) -> None:
         )
 
 
+def _format_note(plugin_map: PluginMap, kind: PluginKind, plugin_format: PluginFormat) -> str:
+    """How far abletoolz handles a plugin's format: unmeasured states are recognised only, never swapped."""
+    if plugin_format.measured.rung is StateRung.UNKNOWN:
+        return " (recognised only)"
+    return "" if plugin_map.can_write(kind) else " (read)"
+
+
 def render_catalog(catalog: Catalog) -> None:
     """Every plugin abletoolz knows: its formats, the files its patch names, and the converters between plugins."""
     labels = {PluginKind.VST: "VST2", PluginKind.VST3: "VST3", PluginKind.AU: "AU"}
@@ -339,7 +348,8 @@ def render_catalog(catalog: Catalog) -> None:
     say(f"Plugins abletoolz knows: {paint(Role.COUNT, len(maps))}")
     for plugin_map in maps:
         formats = ", ".join(
-            labels[kind] + ("" if plugin_map.can_write(kind) else " (read)") for kind in plugin_map.formats
+            labels[kind] + _format_note(plugin_map, kind, plugin_format)
+            for kind, plugin_format in plugin_map.formats.items()
         )
         vendor = f" ({plugin_map.vendor})" if plugin_map.vendor else ""
         say(f"  {paint(Role.NAME, plugin_map.name)}{paint(Role.META, vendor)} [{plugin_map.id}]: {formats}")

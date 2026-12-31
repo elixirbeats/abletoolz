@@ -516,7 +516,7 @@ def convert(patch: bytes, *, lossy: bool = False) -> Converted:
 
 # -- Serum 1 -> Serum 2 automation / control map ------------------------------
 #
-# Measured 2026-12-28 against Serum2.vst3 (2.1.5) hosted in pedalboard (JUCE
+# Measured against Serum2.vst3 (2.1.5) hosted in pedalboard (JUCE
 # host with IMessage support) and cross-checked against IEditController::
 # normalizedParamToPlain and 909 real Serum 2 devices in the Live sets corpus:
 #
@@ -682,7 +682,7 @@ def serum_control(number: int, name: str) -> MappedControl | None:
 # Serum 2 has 16 FX Main Param slots (VST3 ids 17000000..17000015) and its
 # controller half binds each to one control of one effect, in
 # FXRack0/proxyParams: {slot: {"fxID": the effect's place in the rack,
-# "paramIndex": the control's place in that effect}}. Measured 2026-12-29 in
+# "paramIndex": the control's place in that effect}}. Measured in
 # Serum2.vst3 2.1.5 hosted in pedalboard, on the effects as this converter writes
 # them: a bound slot takes the control's name ("FX 1: Rev Wet") and reads its
 # value, and the patch reads back the same as with no binding. Serum 2 devices

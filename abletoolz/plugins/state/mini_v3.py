@@ -21,6 +21,7 @@ keeps the same archive as its processor and its controller state.
 
 from __future__ import annotations
 
+import dataclasses
 import datetime
 
 from abletoolz.plugins.state.arturia_v import ArchiveInstrument
@@ -36,4 +37,4 @@ with_values = MINI_V3.with_values
 
 @register
 def mini_v3() -> PluginMap:
-    return MINI_V3.plugin_map()
+    return dataclasses.replace(MINI_V3.plugin_map(), numbered_alike=True)

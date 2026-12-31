@@ -23,7 +23,7 @@ from collections.abc import Callable, Iterator
 
 from abletoolz.plugins.identity.ids import StoredId
 from abletoolz.plugins.state.errors import StateTransformError
-from abletoolz.plugins.state.measured import MeasuredState
+from abletoolz.plugins.state.measured import UNMEASURED, MeasuredState
 from abletoolz.plugins.state.plugin_map import PluginMap
 
 type MapFactory = Callable[[], PluginMap]
@@ -92,6 +92,7 @@ class Catalog:
         self._by_id: dict[StoredId, PluginMap] | None = None
         self._maps: dict[str, PluginMap] = {}
         self._converters: dict[tuple[str, str], Converter] = {}
+        self._migrations: dict[str, MeasuredState] = {}
         self._building = threading.Lock()
 
     def register[F: MapFactory](self, factory: F) -> F:
@@ -111,6 +112,16 @@ class Catalog:
         self._converters[pair] = converter
         if self._by_id is not None:
             self._check_converter(converter)
+
+    def add_migration(self, source_name: str, measured: MeasuredState) -> None:
+        """Record what is known about a newer plugin reading the patch of the plugin named ``source_name``."""
+        if source_name in self._migrations:
+            raise StateTransformError(f"Two migrations are registered from {source_name!r}")
+        self._migrations[source_name] = measured
+
+    def migration(self, *names: str | None) -> MeasuredState:
+        """What is known about a migration from any of ``names``; UNMEASURED when nobody has measured one."""
+        return next((self._migrations[name] for name in names if name in self._migrations), UNMEASURED)
 
     def converter(self, source: str, target: str) -> Converter | None:
         """The conversion from plugin map ``source`` into ``target``, or None when nobody has worked one out."""

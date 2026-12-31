@@ -402,7 +402,7 @@ def as_format(
     if device.kind is not PluginKind.VST or not isinstance(target, Vst3Id) or found is None:
         return _rebuild(device, plugin_map, to_format, written, parameters, records)
     convert = functools.partial(plain_values, target.uid_fields)
-    if (keeping := _kept(device, found, convert, numbered_alike=plugin_map.name in NUMBERED_ALIKE)) is None:
+    if (keeping := _kept(device, found, convert, numbered_alike=plugin_map.numbered_alike)) is None:
         return _rebuild(device, plugin_map, to_format, written, parameters, records)
     kept, in_place, losses = keeping
     rebuild = _rebuild(device, plugin_map, to_format, written, parameters, records, losses=losses)
@@ -503,12 +503,6 @@ def _kept(
     if device.saved_state.has_parameter_settings:
         losses.append("its saved per-control settings were dropped")
     return tuple(kept), in_place, tuple(losses)
-
-
-NUMBERED_ALIKE = frozenset({"Serum", "FabFilter Pro-C 2", "FabFilter Pro-G", "FabFilter Pro-L 2", "Mini V3"})
-"""Plugins whose VST2 numbers every control by its VST3 id. Measured 2026-11-04 over the library's VST2 devices:
-every slot found by name holds its VST3 parameter's id (Serum 78 of 78, Pro-C 2 322, Pro-G 2,450, Pro-L 2 184,
-Mini V3 30); Tupe 3, Texture, Stutter Edit 2 and Valhalla number differently, and kHs effects mostly alike."""
 
 
 def _by_number(

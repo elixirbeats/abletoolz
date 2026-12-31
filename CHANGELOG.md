@@ -3,6 +3,19 @@
 User-facing changes and migration notes, newest first. Current usage belongs in
 the [README](README.md); `abletoolz --plugin-maps` prints plugin-by-plugin support.
 
+## 2.3.2 — 2026-12-30
+
+- 313 more plugins are recognized. 58 of them swap between VST2 and VST3 both
+  ways and 22 one way, including Soundtoys, Waves, Native Instruments, Arturia
+  effects, Omnisphere and Superior Drummer 3. Most were read off saved sets
+  rather than tested in the plugin, so listen before trusting a swap.
+- Missing sample and patch files are now reported for Pigments, Emulator II V,
+  Microtonic, Synplant and Addictive Drums 2 key maps.
+- Plans no longer offer a swap for a format nobody has measured, and
+  `--plugin-maps` marks those formats "recognised only".
+- Plans no longer offer swaps that always failed when applied: FabFilter,
+  iZotope and Arturia V VST3 back to VST2, and Waves to VST2.
+
 ## 2.3.1 — 2026-12-29
 
 - Upgrading a Serum device to Serum 2 also keeps the automation, clip envelopes

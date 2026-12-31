@@ -15,6 +15,19 @@ come back 2 to 176 bytes changed. So a Mac set's Serum comes across to the
 VST2 or VST3. The component's registered flags are not recorded, so the map
 reads the AU and never writes one.
 
+**The files a Serum patch names** are only ever in Serum's own library, so its
+map has no :class:`~abletoolz.plugins.state.plugin_map.FilePaths`. The patch
+holds three 512-byte path fields, NUL-terminated (often with an older, longer
+name's bytes still behind the NUL): oscillator A's and B's wavetable, relative
+to the library's ``Tables`` folder, and the noise oscillator's sample, relative
+to ``Noises``; the separator is ``\\``, with or without a leading one. A table
+that is not a factory file travels as frames in the chunk's second stream, so
+its path is only a label. No saved patch holds an absolute path or names any
+other file. Tables are ``.wav``, noises ``.wav`` or ``.aif``. Such a path moves
+with the library, not with a set, which is why Serum 2's library-relative keys
+are not relinked either; a missing one is a pack to install, not a file a set
+can be pointed at.
+
 Serum 2 is another plugin, with its own class id. It ships as a VST3 and, on a
 Mac, an AU; there is no VST2. Its AU is built from the VST3 by the VST3 SDK's
 wrapper and keeps the VST3's processor state as it is
@@ -87,7 +100,8 @@ with the path unchanged, a patch renders exactly as the plugin's own frame
 does.
 
 Serum 2 FX (class ``56534558667351736572756D20322066``) is a separate
-plugin, and is not mapped.
+plugin, ``Serum2.vst3``'s second class, mapped by identity only: no saved state
+of it has been seen, and with no controller half recorded the map never writes one.
 """
 
 from __future__ import annotations
@@ -111,7 +125,7 @@ from abletoolz.plugins.state.audio_unit import Vst3ClassInfo, VstDataClassInfo
 from abletoolz.plugins.state.catalog import register
 from abletoolz.plugins.state.errors import StateTransformError
 from abletoolz.plugins.state.framings import JSON_KEYWORD, VERBATIM
-from abletoolz.plugins.state.measured import MeasuredState, StateEvidence, StateRung
+from abletoolz.plugins.state.measured import IDENTITY_ONLY, UNMEASURED, MeasuredState, StateEvidence, StateRung
 from abletoolz.plugins.state.plugin_map import (
     AUDIO_SUFFIXES,
     FileRef,
@@ -184,6 +198,7 @@ def serum() -> PluginMap:
     au = AuId.of("aumu", "XfsX", "XFER")
     return PluginMap(
         id="xfer.serum",
+        numbered_alike=True,
         name="Serum",
         version="1",
         scope="VST2 and VST3 save the same patch; the AU keeps it as a VST2 program, read only",
@@ -392,4 +407,22 @@ def serum_2() -> PluginMap:
         layouts=(Layout("XferJson processor state", _processor_state),),
         binary_sha256=(SERUM_2_SHA256,),
         file_paths=Serum2SamplePaths(),
+    )
+
+
+@register
+def serum_2_fx() -> PluginMap:
+    return PluginMap(
+        id="xfer.serum-2-fx",
+        name="Serum 2 FX",
+        version="2",
+        scope=IDENTITY_ONLY,
+        vendor="Xfer Records",
+        vst3=PluginFormat(
+            Vst3Id((1448297816, 1718833523, 1701999981, 540156006)),
+            "Serum 2 FX",
+            VERBATIM,
+            UNMEASURED,
+            plan_name="serum_2_fx_vst3",
+        ),
     )

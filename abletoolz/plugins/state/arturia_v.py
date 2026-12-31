@@ -27,7 +27,7 @@ from abletoolz.plugins.state.audio_unit import ArchiveClassInfo
 from abletoolz.plugins.state.errors import StateTransformError
 from abletoolz.plugins.state.framings import VERBATIM
 from abletoolz.plugins.state.measured import MeasuredState, StateEvidence, StateRung
-from abletoolz.plugins.state.plugin_map import Layout, PluginFormat, PluginMap
+from abletoolz.plugins.state.plugin_map import Layout, PluginFormat, PluginMap, refused
 
 type ArturiaValue = bool | int | float | str
 
@@ -149,6 +149,7 @@ class FirstArchive:
 
     product: str
 
+    @refused
     def lift(self, state: bytes) -> bytes:
         raise StateTransformError(
             f"{self.product}'s VST3 keeps its patch across both halves; reading one is not measured"
@@ -185,6 +186,7 @@ class OneArchive:
             raise StateTransformError(f"a {self.product} state is a Boost text archive, and this one is not")
         return TwoArchives.join(state, state)
 
+    @refused
     def lower(self, patch: bytes) -> bytes:
         raise StateTransformError(f"writing {self.product} is not measured")
 
