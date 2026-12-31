@@ -115,7 +115,8 @@ def test_a_plan_has_one_entry_per_plugin_with_its_devices(tmp_path: pathlib.Path
     assert [(ref.set, ref.device) for ref in serum.devices] == [(0, 0), (1, 0)]
     assert serum.format is PluginKind.VST and serum.map_id == "xfer.serum" and serum.broken
     effectrix = choice(plan, "Effectrix")
-    assert effectrix.map_id is None and effectrix.targets == [] and effectrix.picks == []
+    # Mapped, but whether one format reads the other's patch is unmeasured: nothing is offered.
+    assert effectrix.map_id == "sugar-bytes.effectrix" and effectrix.targets == [] and effectrix.picks == []
 
 
 def test_a_plan_names_the_main_track_a_device_sits_on(tmp_path: pathlib.Path) -> None:
@@ -178,6 +179,21 @@ def test_a_converter_into_the_same_format_is_offered() -> None:
     assert serum is not None
     targets = [target.id for target in mapped_targets(serum, PluginKind.VST3, machine())]
     assert targets == ["serum_vst2", "serum_2_vst3", "serum_2_au"]
+
+
+@pytest.mark.parametrize(
+    ("map_id", "kind", "never"),
+    [
+        ("fabfilter.pro-q-3", PluginKind.VST3, PluginKind.VST),  # its VST2 chunk can't be rebuilt from the VST3
+        ("izotope.neutron-3", PluginKind.VST3, PluginKind.VST),  # nor can iZotope's
+        ("waves.smack-attack-stereo", PluginKind.VST3, PluginKind.VST),  # a shell client's VST2 isn't written
+    ],
+)
+def test_a_swap_through_a_refused_direction_is_never_offered(map_id: str, kind: PluginKind, never: PluginKind) -> None:
+    source = CATALOG.by_map_id(map_id)
+    assert source is not None
+    assert never not in {target.format for target in mapped_targets(source, kind, machine())}
+    assert kind in {target.format for target in mapped_targets(source, never, machine())}
 
 
 def test_serum_2_is_offered_by_its_plan_names() -> None:

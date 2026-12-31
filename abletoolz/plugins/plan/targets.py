@@ -17,7 +17,7 @@ from abletoolz.plugins.plan.machine import Machine
 from abletoolz.plugins.plan.model import Route, Target
 from abletoolz.plugins.recovery_routes import RecoveryTarget, TargetStatus
 from abletoolz.plugins.state.all_plugins import CATALOG
-from abletoolz.plugins.state.measured import MeasuredState
+from abletoolz.plugins.state.measured import MeasuredState, StateRung
 from abletoolz.plugins.state.plugin_map import PluginFormat, PluginMap
 
 
@@ -69,6 +69,8 @@ def _crossing(written: MeasuredState, kind: PluginKind, read_from: PluginFormat 
 def mapped_targets(source: PluginMap, kind: PluginKind, machine: Machine) -> list[Target]:
     """The plugin's own other formats, then the plugins its converters reach."""
     found: list[Target] = []
+    if not source.can_read(kind):
+        return found
     read_from = source.formats.get(kind)
     for converter in (None, *(item for item in CATALOG.converters() if item.source == source.id)):
         target_map = source if converter is None else _map_by_id(converter.target)
@@ -76,7 +78,12 @@ def mapped_targets(source: PluginMap, kind: PluginKind, machine: Machine) -> lis
         for to_kind, plugin_format in target_map.formats.items():
             # The same plugin needs another format; another plugin can stay in this one.
             same_format = converter is None and to_kind is kind
-            if not same_format and has_writer(to_kind) and target_map.can_write(to_kind):
+            # A swap between formats is only offered once both sides are measured; applying it would refuse.
+            unmeasured = converter is None and StateRung.UNKNOWN in (
+                plugin_format.measured.rung,
+                read_from.measured.rung if read_from is not None else None,
+            )
+            if not same_format and not unmeasured and has_writer(to_kind) and target_map.can_write(to_kind):
                 if converter is None:
                     evidence, proved = _crossing(plugin_format.measured, kind, read_from)
                 else:

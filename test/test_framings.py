@@ -17,15 +17,16 @@ import struct
 import pytest
 
 from abletoolz.formats.fxb import FXB_CHUNK_BANK, FXB_MAGIC
+from abletoolz.plugins.state.errors import StateTransformError
 from abletoolz.plugins.state.framings import (
     JUCE_PRIVATE_DATA_TAG,
     VSTW_MAGIC,
     Family,
+    WordThenLength,
     detect,
     izotope_unwrap,
     juce_private_data_add,
     juce_private_data_strip,
-    kilohearts_unwrap,
     printable_fraction,
     vstw_chunk,
     vstw_wrap,
@@ -154,7 +155,8 @@ def test_a_binary_buffer_with_no_landmark_is_opaque() -> None:
     ],
 )
 def test_a_buffer_that_is_not_kilohearts_framed_says_so(state: bytes) -> None:
-    assert kilohearts_unwrap(state) is None
+    with pytest.raises(StateTransformError):
+        WordThenLength(1).lift(state)
 
 
 def test_the_izotope_nesting_gives_up_the_processor_state() -> None:

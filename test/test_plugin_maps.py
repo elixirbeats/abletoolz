@@ -426,9 +426,13 @@ def test_every_kilohearts_plugin_wraps_its_zip_for_vst3(zipped: bytes) -> None:
     """The VST3 holds the VST2's zip behind two little-endian uint32, (1, length), and crosses back to it."""
     wrapped = struct.pack("<II", 1, len(zipped)) + zipped
     khs = [item for item in CATALOG if item.vendor == "Kilohearts"]
-    assert len(khs) == 36
+    assert len(khs) == 43
     for plugin_map in khs:
         stored = plugin_map.plugin_format(VST2).id
+        if StateRung.UNKNOWN in {plugin_map.plugin_format(kind).measured.rung for kind in (VST2, VST3)}:
+            with pytest.raises(StateTransformError, match="not measured"):
+                cross(stored, zipped, VST2, VST3)
+            continue
         assert cross(stored, zipped, VST2, VST3) == FormatState(wrapped, b"")
         assert cross(stored, wrapped, VST3, VST2).state == zipped
 
@@ -462,3 +466,15 @@ def test_a_catalog_first_used_by_several_threads_at_once_builds_once() -> None:
     with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
         found = list(pool.map(lambda index: catalog.find(Vst2Id(index)), range(40)))
     assert [plugin_map.id for plugin_map in found if plugin_map is not None] == [f"map-{i}" for i in range(40)]
+
+
+def test_no_plugin_crosses_into_or_out_of_a_format_nobody_measured() -> None:
+    crossings = 0
+    for plugin_map in CATALOG:
+        for source, target in itertools.permutations(plugin_map.formats, 2):
+            rungs = {plugin_map.plugin_format(kind).measured.rung for kind in (source, target)}
+            if StateRung.UNKNOWN in rungs:
+                crossings += 1
+                with pytest.raises(StateTransformError, match="not measured"):
+                    plugin_map.cross(FormatState(b"x" * 64, b""), source, target)
+    assert crossings > 100

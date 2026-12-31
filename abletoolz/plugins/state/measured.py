@@ -6,8 +6,8 @@ should trust the answer.
 
 :class:`MeasuredState` is one record: which rung a crossing sits on and how
 that was learned. Each plugin map carries one per plugin format, for crossing
-between that plugin's own formats. :data:`MEASURED_STATE` holds the other kind:
-migrations from one plugin to a newer one, keyed by the source plugin's name.
+between that plugin's own formats. Migrations from one plugin to a newer one
+are registered with the catalog by the vendor module that measured them.
 
 Evidence is what the predictability rule turns on. A rung learned by
 ear or from a vendor declaration is predictable; a rung inferred from the shape
@@ -92,44 +92,19 @@ class MeasuredState:
 # A plugin no measurement covers. Not an absence -- a statement that a conversion
 # of it is an experiment, which is the thing worth printing.
 UNMEASURED = MeasuredState(StateRung.UNKNOWN, (StateEvidence.UNKNOWN,))
+IDENTITY_ONLY = "identity only; no saved state measured"
+"""The scope of a plugin map whose formats are all :data:`UNMEASURED`."""
 
 _HOSTED_ON = datetime.date(2026, 8, 13)
 
-
-def _hosted(rung: StateRung) -> MeasuredState:
-    """A rung the target plugin itself answered for, in the host rig."""
-    return MeasuredState(rung, (StateEvidence.HOSTED,), _HOSTED_ON)
-
-
-# Each key is the source plugin, a different plugin from the newer one it would
-# become. The host rig asked the newer plugin to read a real patch of the older
-# on 2026-08-13 and it refused, so crossing needs a re-encode written per pair.
-# A re-encode of Pro-C patches into Pro-C 2 was written and withdrawn: Pro-C's
-# own display later showed its Threshold curve differs from the one assumed
-# (0.5 reads -18 dB on Pro-C and -30 dB on Pro-C 2), so what stands about
-# Pro-C is the refusal.
-MEASURED_STATE: dict[str, MeasuredState] = {
-    "FabFilter Volcano 2": _hosted(StateRung.RE_ENCODE),
-    "FabFilter Timeless 2": _hosted(StateRung.RE_ENCODE),
-    "FabFilter Saturn": _hosted(StateRung.RE_ENCODE),
-    "FabFilter Pro-C": _hosted(StateRung.RE_ENCODE),
-    "FabFilter Pro-C.64": _hosted(StateRung.RE_ENCODE),
-    "iZotope Ozone 4": _hosted(StateRung.RE_ENCODE),
-}
+# The plugin maps read off saved sets in one sweep, and the plugins hosted in that sweep.
+_SWEEP_ON = datetime.date(2026, 11, 5)
+STRUCTURAL_VERBATIM = MeasuredState(StateRung.VERBATIM, (StateEvidence.STRUCTURAL,), _SWEEP_ON)
+STRUCTURAL_REFRAME = MeasuredState(StateRung.REFRAME, (StateEvidence.STRUCTURAL,), _SWEEP_ON)
+HOSTED_VERBATIM = MeasuredState(StateRung.VERBATIM, (StateEvidence.HOSTED,), _SWEEP_ON)
+HOSTED_REFRAME = MeasuredState(StateRung.REFRAME, (StateEvidence.HOSTED,), _SWEEP_ON)
 
 
-def measured_state(*names: str | None) -> MeasuredState:
-    """What is known about the plugin any of ``names`` refers to.
-
-    A measurement is about a plugin, not about a spelling, so both ends of a
-    mapping are asked: "Serum_x64" is not in the table and the "Serum" it becomes
-    is. Nothing here guesses -- a name no row matches answers
-    :data:`UNMEASURED`, which prints as an experiment.
-    """
-    for name in names:
-        if name is None:
-            continue
-        found = MEASURED_STATE.get(name)
-        if found is not None:
-            return found
-    return UNMEASURED
+# The newer plugin was asked in the host rig to read a real patch of the older one and refused, so crossing
+# needs a re-encode written for that pair.
+MIGRATION_REFUSED = MeasuredState(StateRung.RE_ENCODE, (StateEvidence.HOSTED,), _HOSTED_ON)

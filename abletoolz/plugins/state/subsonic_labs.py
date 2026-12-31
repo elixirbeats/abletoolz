@@ -16,7 +16,7 @@ from abletoolz.plugins.state.catalog import register
 from abletoolz.plugins.state.errors import StateTransformError
 from abletoolz.plugins.state.framings import VERBATIM
 from abletoolz.plugins.state.measured import MeasuredState, StateEvidence, StateRung
-from abletoolz.plugins.state.plugin_map import Layout, PluginFormat, PluginMap
+from abletoolz.plugins.state.plugin_map import Layout, PluginFormat, PluginMap, refused
 
 # The format is only read here, by the shape of its bytes.
 _STRUCTURAL = MeasuredState(StateRung.VERBATIM, (StateEvidence.STRUCTURAL,), datetime.date(2026, 10, 31))
@@ -44,6 +44,7 @@ class _WolframVst2:
             raise StateTransformError("This Wolfram VST2 chunk's sizes do not describe it")
         return state[_VST2_HEADER.size :]
 
+    @refused
     def lower(self, patch: bytes) -> bytes:
         raise StateTransformError("Writing Wolfram's own VST2 is not measured; it does not load in Live")
 

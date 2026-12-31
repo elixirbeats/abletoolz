@@ -11,6 +11,12 @@ Surge 1.x is a different plugin (VST2 UniqueId ``cjs3``), so turning one of its
 patches into Surge XT's is a conversion between the two plugins, not a crossing
 inside one: :mod:`abletoolz.plugins.converters.surge` is that step, and Surge
 XT's map writes the result in whichever format the device becomes.
+
+No map here has ``file_paths``: a sub3 patch carries its wavetables inline
+(sized in the header after the XML), so it loads with no file beside it. The
+one path Surge XT writes, ``lastLoadedPath`` in its DAW extra state, names the
+``.fxp`` the patch was opened from and is never read back to load it. Measured
+over 35 distinct sub3 states from saved sets, Surge 1 and XT.
 """
 
 from __future__ import annotations

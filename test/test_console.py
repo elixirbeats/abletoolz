@@ -8,6 +8,7 @@ import pathlib
 
 import pytest
 
+from abletoolz.plugins.state.all_plugins import CATALOG
 from abletoolz.run import console
 from abletoolz.run.report import CopyRecord, RefusalRecord, RelinkRecord, SetRecord
 
@@ -111,3 +112,11 @@ def test_a_name_the_output_cannot_encode_shows_as_a_stand_in(monkeypatch: pytest
     console.render_set(SetRecord(path="d.als", samples_missing=1, samples_missing_by_name={"kick 大.wav": 1}))
     out.flush()
     assert "kick ?.wav" in out.buffer.getvalue().decode("cp1252")
+
+
+def test_the_catalog_marks_formats_nobody_has_measured(capsys: pytest.CaptureFixture[str]) -> None:
+    console.render_catalog(CATALOG)
+    lines = {line.split(" [")[0].strip(): line for line in capsys.readouterr().out.splitlines() if " [" in line}
+    assert lines["EchoBoy (Soundtoys)"].endswith("VST2 (recognised only), VST3 (recognised only)")
+    assert lines["Decapitator (Soundtoys)"].endswith("VST2, VST3")
+    assert lines["Jun-6 V (Arturia)"].endswith("VST2, VST3 (read)")

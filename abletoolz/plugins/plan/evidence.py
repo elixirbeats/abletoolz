@@ -6,7 +6,7 @@ from abletoolz.plugins.identity.ids import PluginKind
 from abletoolz.plugins.identity.mapping import name_variants, normalized_keys
 from abletoolz.plugins.state.all_plugins import CATALOG
 from abletoolz.plugins.state.catalog import Converter
-from abletoolz.plugins.state.measured import MeasuredState, measured_state
+from abletoolz.plugins.state.measured import MeasuredState
 from abletoolz.plugins.state.plugin_map import PluginMap
 
 
@@ -31,7 +31,7 @@ def known_state(source_name: str, target_name: str, target_kind: PluginKind) -> 
             converter = CATALOG.converter(plugin_map.id, other.id)
             if converter is not None:
                 return converter.measured
-    return measured_state(source_name, target_name)
+    return CATALOG.migration(source_name, target_name)
 
 
 def _map_by_id(map_id: str) -> PluginMap:

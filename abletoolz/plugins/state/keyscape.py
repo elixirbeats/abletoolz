@@ -1,4 +1,4 @@
-"""Spectrasonics Keyscape: its state, framed for both formats, and the controls of its first part edited.
+"""Spectrasonics Keyscape and Omnisphere: their state, framed for both formats, and Keyscape's first part edited.
 
 Keyscape saves one text document, ``<SynthMaster ...>``, holding the multi and
 its parts; each part is a ``<SynthSubEngine>`` holding the patch it plays. The
@@ -18,6 +18,11 @@ attribute values, and the knob a part shows, ``Custom_<n>`` on its
 ``SYNTHENG``, is read back from the first attribute the control drives, so a
 knob written without its attributes is undone on load. :func:`edit` therefore
 writes attributes, by the control that drives them, and the knob with them.
+
+The state names no file on disk, so there is nothing to relink.
+
+Omnisphere saves the same text in the same two framings, so it maps the same way; its controls are not mapped.
+The current VST3 loads older VST2 states.
 
 ``data/keyscape-rhodes-classic.state.gz`` is the installed plugin's own state
 holding its factory patch "Rhodes - Classic" in the first part, as it saves it
@@ -40,10 +45,9 @@ from abletoolz.plugins.identity.ids import Vst2Id, Vst3Id
 from abletoolz.plugins.state.catalog import register
 from abletoolz.plugins.state.errors import StateTransformError
 from abletoolz.plugins.state.framings import VERBATIM
-from abletoolz.plugins.state.measured import MeasuredState, StateEvidence, StateRung
+from abletoolz.plugins.state.measured import HOSTED_REFRAME, HOSTED_VERBATIM, MeasuredState, StateEvidence, StateRung
 from abletoolz.plugins.state.plugin_map import Layout, PluginFormat, PluginMap
 
-KEYSCAPE_VST2 = Vst2Id(1265857646)
 KEYSCAPE_VST3 = Vst3Id((-2065113505, -1839910607, -1761942509, 1016289816))
 PRODUCT = "Keyscape"
 DATA = pathlib.Path(__file__).with_name("data")
@@ -76,8 +80,12 @@ def _float(text: str) -> float:
         raise StateTransformError(f"a {PRODUCT} number reads {text!r}") from None
 
 
+def _is_state(patch: bytes) -> bool:
+    return patch.startswith(b"<SynthMaster ") and patch.endswith(b"\x00")
+
+
 def _text(patch: bytes) -> str:
-    if not (patch.startswith(b"<SynthMaster ") and patch.endswith(b"\x00")):
+    if not _is_state(patch):
         raise StateTransformError(f"not a {PRODUCT} state")
     return patch[:-1].decode("utf-8")
 
@@ -179,37 +187,61 @@ def choose(patch: bytes, control: int, item: int) -> bytes:
 class KeyscapeVst3:
     """The VST3 processor state: the VST2 chunk behind its 24-byte header, four zero bytes after it."""
 
+    product: str = PRODUCT
+
     def lift(self, state: bytes) -> bytes:
         if len(state) < _VST3_HEADER.size + len(_VST3_TRAILER):
-            raise StateTransformError(f"a {PRODUCT} VST3 state is longer than {len(state)} bytes")
+            raise StateTransformError(f"a {self.product} VST3 state is longer than {len(state)} bytes")
         *words, length = _VST3_HEADER.unpack_from(state)
         if tuple(words) != _VST3_WORDS or len(state) != _VST3_HEADER.size + length + len(_VST3_TRAILER):
-            raise StateTransformError(f"not a {PRODUCT} VST3 state")
+            raise StateTransformError(f"not a {self.product} VST3 state")
         if not state.endswith(_VST3_TRAILER):
-            raise StateTransformError(f"a {PRODUCT} VST3 state ends in four zero bytes")
+            raise StateTransformError(f"a {self.product} VST3 state ends in four zero bytes")
         return state[_VST3_HEADER.size : _VST3_HEADER.size + length]
 
     def lower(self, patch: bytes) -> bytes:
         return _VST3_HEADER.pack(*_VST3_WORDS, len(patch)) + patch + _VST3_TRAILER
 
 
-def _is_state(patch: bytes) -> bool:
-    return patch.startswith(b"<SynthMaster ") and patch.endswith(b"\x00")
+_KEYSCAPE_VERBATIM = MeasuredState(StateRung.VERBATIM, (StateEvidence.HOSTED,), datetime.date(2026, 10, 31))
+_KEYSCAPE_REFRAME = MeasuredState(StateRung.REFRAME, (StateEvidence.HOSTED,), datetime.date(2026, 10, 31))
+
+# Each row: name, VST2 id, VST3 id, scope, and what is known of the VST2 and the VST3.
+_PLUGINS: tuple[tuple[str, Vst2Id, Vst3Id, str, MeasuredState, MeasuredState], ...] = (
+    (
+        PRODUCT,
+        Vst2Id(1265857646),
+        KEYSCAPE_VST3,
+        "2.2 VST2 and VST3; the SynthMaster text, its first part's controls edited",
+        _KEYSCAPE_VERBATIM,
+        _KEYSCAPE_REFRAME,
+    ),
+    (
+        "Omnisphere",
+        Vst2Id(1097687666),
+        Vst3Id((-2065113505, -1839914462, -1761942509, 1016289816)),
+        "2.8.7c VST3 reads 2.6.4d VST2 states; the SynthMaster text in Keyscape's framings",
+        HOSTED_VERBATIM,
+        HOSTED_REFRAME,
+    ),
+)
 
 
-@register
-def keyscape() -> PluginMap:
-    measured = MeasuredState(StateRung.VERBATIM, (StateEvidence.HOSTED,), datetime.date(2026, 10, 31))
-    framed = MeasuredState(StateRung.REFRAME, (StateEvidence.HOSTED,), datetime.date(2026, 10, 31))
+def _spectrasonics(
+    name: str, vst2_id: Vst2Id, vst3_id: Vst3Id, scope: str, chunk: MeasuredState, framed: MeasuredState
+) -> PluginMap:
+    plan = name.lower()
     return PluginMap(
-        id="spectrasonics.keyscape",
-        name=PRODUCT,
+        id=f"spectrasonics.{plan}",
+        name=name,
         version="2",
-        scope="2.2 VST2 and VST3; the SynthMaster text, its first part's controls edited",
+        scope=scope,
         vendor="Spectrasonics",
-        vst2=PluginFormat(KEYSCAPE_VST2, PRODUCT, VERBATIM, measured, plan_name="keyscape_vst2"),
-        vst3=PluginFormat(
-            KEYSCAPE_VST3, PRODUCT, KeyscapeVst3(), framed, NO_CONTROLLER_STATE, plan_name="keyscape_vst3"
-        ),
+        vst2=PluginFormat(vst2_id, name, VERBATIM, chunk, plan_name=f"{plan}_vst2"),
+        vst3=PluginFormat(vst3_id, name, KeyscapeVst3(name), framed, NO_CONTROLLER_STATE, plan_name=f"{plan}_vst3"),
         layouts=(Layout("SynthMaster text", _is_state),),
     )
+
+
+for _row in _PLUGINS:
+    register(functools.partial(_spectrasonics, *_row))

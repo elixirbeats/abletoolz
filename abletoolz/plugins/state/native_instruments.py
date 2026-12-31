@@ -6,6 +6,12 @@ with only its per-save ids rewritten and every sound parameter identical,
 measured in DawDreamer on 2026-09-26. Its VST3 controller half is not measured,
 so the VST3 is not written from here yet.
 
+The effects (Driver, Replika, the Solid three, Supercharger, Transient Master)
+and FM8 save the same state in both formats too, and so do Maschine 2's and
+Reaktor 6's VST3s and their VST2s: measured by handing one format
+the other's states from saved sets, with an empty controller half, which
+every NI VST3 device in those sets stores. Kontakt 8 reads Kontakt 5's state.
+
 Maschine 2 saves its whole project inside the plugin state -- a quarter of a
 megabyte is normal -- and buries the references to the kits and samples it was
 built from somewhere in the middle. When the drive those came from goes away,
@@ -89,16 +95,25 @@ from __future__ import annotations
 
 import dataclasses
 import datetime
+import functools
 import pathlib
 import re
 import urllib.parse
 
+from abletoolz.plugins.container.controller import NO_CONTROLLER_STATE, ControllerState
 from abletoolz.plugins.identity.ids import Vst2Id, Vst3Id
 from abletoolz.plugins.state import ni_container
 from abletoolz.plugins.state.catalog import register
 from abletoolz.plugins.state.errors import StateTransformError
 from abletoolz.plugins.state.framings import VERBATIM
-from abletoolz.plugins.state.measured import MeasuredState, StateEvidence, StateRung
+from abletoolz.plugins.state.measured import (
+    HOSTED_VERBATIM,
+    STRUCTURAL_VERBATIM,
+    UNMEASURED,
+    MeasuredState,
+    StateEvidence,
+    StateRung,
+)
 from abletoolz.plugins.state.plugin_map import AUDIO_SUFFIXES, FileRef, Layout, PluginFormat, PluginMap
 
 
@@ -119,6 +134,100 @@ def massive() -> PluginMap:
             measured,
             plan_name="massive_vst3",
         ),
+    )
+
+
+# -- plugins whose state passes through as stored -------------------------------------
+#
+# The effects and FM8 save the same NI item container in both formats (the effects behind a 12-byte head). Each
+# format loads the other's states with every parameter the same, though neither saves them back byte for byte.
+
+
+def _ni_map(
+    slug: str,
+    name: str,
+    version: str | None,
+    scope: str,
+    measured: MeasuredState,
+    vst2_id: int | None,
+    vst3_id: tuple[int, int, int, int] | None = None,
+    controller: ControllerState | None = None,
+) -> PluginMap:
+    plan = slug.replace("-", "_")
+    return PluginMap(
+        id=f"native-instruments.{slug}",
+        name=name,
+        version=version,
+        scope=scope,
+        vendor="Native Instruments",
+        vst2=None
+        if vst2_id is None
+        else PluginFormat(Vst2Id(vst2_id), name, VERBATIM, measured, plan_name=f"{plan}_vst2"),
+        vst3=None
+        if vst3_id is None
+        else PluginFormat(Vst3Id(vst3_id), name, VERBATIM, measured, controller, plan_name=f"{plan}_vst3"),
+    )
+
+
+_SAME = "VST2 chunk and VST3 processor state are the same NI state; the VST3 writes no controller half"
+_SAME_STATE = (
+    ("driver", "Driver", 1315513405, (1448301646, 1763982692, 1919514213, 1912602624)),
+    ("replika", "Replika", 1315513410, (1448301646, 1763983986, 1701866601, 1801519104)),
+    ("solid-bus-comp", "Solid Bus Comp", 1315513398, (1448301646, 1763980915, 1869375844, 543323507)),
+    ("solid-dynamics", "Solid Dynamics", 1315513399, (1448301646, 1763981171, 1869375844, 543455598)),
+    ("solid-eq", "Solid EQ", 1315513400, (1448301646, 1763981427, 1869375844, 543518976)),
+    ("supercharger", "Supercharger", 1315513408, (1448301646, 1763983475, 1970300274, 1667785074)),
+    ("transient-master", "Transient Master", 1315513397, (1448301646, 1763980660, 1918987891, 1768255092)),
+    ("fm8", "FM8", 1315530296, (1448301646, 1768306790, 1832386560, 0)),
+)
+for _slug, _name, _vst2_id, _vst3_id in _SAME_STATE:
+    register(
+        functools.partial(_ni_map, _slug, _name, None, _SAME, HOSTED_VERBATIM, _vst2_id, _vst3_id, NO_CONTROLLER_STATE)
+    )
+
+# Builds with ids of their own: Guitar Rig 5, whose chunk is not an item container, and Absynth 5's output builds,
+# the stereo one's chunk Absynth 5's item container.
+_OTHERS = (
+    (
+        "guitar-rig-5",
+        "Guitar Rig 5",
+        "5",
+        "VST2 only; the chunk passes through as stored",
+        STRUCTURAL_VERBATIM,
+        1315522357,
+    ),
+    (
+        "absynth-5-stereo",
+        "Absynth 5 Stereo",
+        "5",
+        "VST2 only, its chunk an NI item container",
+        STRUCTURAL_VERBATIM,
+        1131179320,
+    ),
+    ("absynth-5-fx", "Absynth 5 FX", "5", "identity only; no set holds one", UNMEASURED, 1131179318),
+    ("absynth-5-fx-surround", "Absynth 5 FX Surround", "5", "identity only; no set holds one", UNMEASURED, 1131179319),
+)
+for _row in _OTHERS:
+    register(functools.partial(_ni_map, *_row))
+
+# Builds no set holds: identity only. slug, name, version, VST2 UniqueId, VST3 uid
+_IDENTITY_ONLY = (
+    ("fm8-fx", "FM8 FX", None, 1315538488, (1448301646, 1770403942, 1832394854, 2013265920)),
+    ("reaktor-6-fx", "Reaktor 6 FX", "6", 1314010730, (1448301646, 1379297906, 1700883316, 1869750326)),
+    ("kontakt-5-8out", "Kontakt 5 8out", "5", 1315524406, None),
+)
+for _id_slug, _id_name, _version, _unique_id, _uid in _IDENTITY_ONLY:
+    register(
+        functools.partial(
+            _ni_map,
+            _id_slug,
+            _id_name,
+            _version,
+            "identity only; no set holds a saved state",
+            UNMEASURED,
+            _unique_id,
+            _uid,
+        )
     )
 
 
@@ -472,6 +581,14 @@ def maschine_2() -> PluginMap:
         scope=_MASCHINE_SCOPE,
         vendor="Native Instruments",
         vst2=PluginFormat(Vst2Id(1315523890), "Maschine 2", VERBATIM, _MASCHINE_MEASURED, plan_name="maschine_2_vst2"),
+        vst3=PluginFormat(
+            Vst3Id((1448301646, 1766666861, 1634952040, 1768842528)),
+            "Maschine 2",
+            VERBATIM,
+            HOSTED_VERBATIM,
+            NO_CONTROLLER_STATE,
+            plan_name="maschine_2_vst3",
+        ),
         file_paths=MaschinePaths(),
     )
 
@@ -623,6 +740,25 @@ def kontakt_5_16out() -> PluginMap:
     )
 
 
+# Kontakt 8 is VST3 only. Its state is the same item container as Kontakt 5's VST2 chunk, and it loads Kontakt 5
+# states with every file reference intact. Whether they sound the same is unchecked, so there is no Kontakt 5 to 8
+# converter.
+
+
+@register
+def kontakt_8() -> PluginMap:
+    return _ni_map(
+        "kontakt-8",
+        "Kontakt 8",
+        "8",
+        "VST3 only; NI item container, read from a Kontakt 5 chunk by the plugin (hosted)",
+        UNMEASURED,
+        None,
+        (1448301646, 1766537323, 1869509729, 1802772536),
+        NO_CONTROLLER_STATE,
+    )
+
+
 # -- Reaktor 6 -------------------------------------------------------------------------
 #
 # A Reaktor state is its snapshot, not its ensemble: the ensemble is read from the .ens file the state names
@@ -715,5 +851,13 @@ def reaktor_6() -> PluginMap:
         scope="the snapshot of an ensemble, which it names by path in its head",
         vendor="Native Instruments",
         vst2=PluginFormat(Vst2Id(1315525174), "Reaktor 6", VERBATIM, _BATTERY_MEASURED, plan_name="reaktor_6_vst2"),
+        vst3=PluginFormat(
+            Vst3Id((1448301646, 1766995570, 1700883316, 1869750326)),
+            "Reaktor 6",
+            VERBATIM,
+            HOSTED_VERBATIM,
+            NO_CONTROLLER_STATE,
+            plan_name="reaktor_6_vst3",
+        ),
         file_paths=EnsemblePaths(),
     )

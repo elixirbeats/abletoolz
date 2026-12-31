@@ -1,7 +1,7 @@
 """The state axis: what is known about a patch crossing, and the controller state beside a VST3's patch.
 
 Two halves. The first is the evidence:
-:data:`~abletoolz.plugins.state.MEASURED_STATE` and what each row's
+the migrations vendor modules register with the catalog and what each one's
 evidence is worth, since a rung the bytes merely imply must never print as a
 measurement. The second is the ControllerState Live writes, read off sets Live
 wrote; what a plugin map writes there is in ``test_plugin_maps``.
@@ -14,14 +14,14 @@ from conftest import SKELETONS, parse_editor_state, skeleton_set
 
 from abletoolz.elements import get_element
 from abletoolz.formats import hex_text
+from abletoolz.plugins.state.all_plugins import CATALOG
 from abletoolz.plugins.state.fabfilter import FABFILTER_CONSTANT_CONTROLLER, FABFILTER_CONTROLLER_TRAILER
 from abletoolz.plugins.state.measured import (
-    MEASURED_STATE,
+    MIGRATION_REFUSED,
     UNMEASURED,
     MeasuredState,
     StateEvidence,
     StateRung,
-    measured_state,
 )
 
 # -- what a measurement is worth --------------------------------------------
@@ -45,7 +45,7 @@ def test_only_a_listen_or_the_vendor_s_word_makes_a_conversion_predictable(
 
 
 def test_an_unknown_name_is_an_experiment_rather_than_an_error_and_says_so_in_one_line() -> None:
-    assert measured_state("Nothing At All", None) is UNMEASURED
+    assert CATALOG.migration("Nothing At All", None) is UNMEASURED
     assert not UNMEASURED.predictable
     assert UNMEASURED.annotation == "state: unknown -- experiment, audition before trusting"
 
@@ -58,12 +58,12 @@ def test_an_unknown_name_is_an_experiment_rather_than_an_error_and_says_so_in_on
     ],
 )
 def test_the_annotation_names_the_rung_and_the_evidence(plugin: str, annotation: str) -> None:
-    assert MEASURED_STATE[plugin].annotation == annotation
+    assert CATALOG.migration(plugin).annotation == annotation
 
 
 def test_a_measurement_is_found_under_either_name_it_is_asked_about() -> None:
     """A migration is a fact about the source plugin, so both ends of a mapping are asked."""
-    assert measured_state("Volcano 3", "FabFilter Volcano 2") is MEASURED_STATE["FabFilter Volcano 2"]
+    assert CATALOG.migration("Volcano 3", "FabFilter Volcano 2") is MIGRATION_REFUSED
 
 
 # -- the ControllerState beside it ------------------------------------------

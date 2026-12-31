@@ -69,7 +69,7 @@ from abletoolz.plugins.state.fabfilter import (
     Q3BandField,
 )
 from abletoolz.plugins.state.fxbk import LEGACY_NAME_BYTES, LegacyBank
-from abletoolz.plugins.state.measured import StateEvidence, StateRung, measured_state
+from abletoolz.plugins.state.measured import StateEvidence, StateRung
 from abletoolz.plugins.state.plugin_map import FormatState
 
 # Pro-Q 1's own default band, as its bank stores it: 1 kHz, 0 dB, a bell at
@@ -639,7 +639,7 @@ def test_a_derived_product_stays_an_experiment_until_somebody_listens(key: str) 
 @pytest.mark.parametrize("spelling", ["FabFilter Pro-C", "FabFilter Pro-C.64"])
 def test_both_spellings_of_pro_c_1_are_measured_and_still_want_a_listen(spelling: str) -> None:
     """The plugin read all 189 back; nobody has heard one."""
-    record = measured_state(spelling)
+    record = CATALOG.migration(spelling)
     assert record.rung is StateRung.RE_ENCODE
     assert StateEvidence.HOSTED in record.evidence
     assert not record.predictable

@@ -33,6 +33,7 @@ import struct
 from abletoolz.formats import FormatError
 from abletoolz.formats.fxb import FXB_MAGIC, FxbChunkBank
 from abletoolz.plugins.state.errors import StateTransformError
+from abletoolz.plugins.state.plugin_map import refused
 
 # Little-endian words everywhere below. Ableton writes little-endian and so does
 # every framing measured here; the one big-endian thing is the FXB bank, on its
@@ -83,6 +84,10 @@ VSTW_MAGIC = b"VstW"
 # JUCE's AudioProcessor::copyXmlToBinary: magic 0x21324356 little-endian, a
 # uint32 length, then the XML. Measured on soothe2, Rift and ValhallaShimmer.
 JUCE_MAGIC = b"VC2!"
+
+# The first two words of a JUCE VST3 class id; the last two are the manufacturer code and, usually,
+# the VST2 UniqueId.
+JUCE_VST3_PREFIX = (-1412567295, -1853687061)
 
 # The tags a FabFilter state opens with, both generations. The survey also counted
 # a leading "Default " -- that is a Live bank's preset name rather than a
@@ -164,35 +169,27 @@ def detect(buffer: bytes) -> Family:
 
 # -- the reframes the families share ----------------------------------------
 
-# Kilohearts' VST3 header: two little-endian words, the first of which is 1 in
-# every instance measured. Read off three kHs VST3 devices in a Live 12 set and
-# reproduced by the survey straight out of the plugin.
-KILOHEARTS_HEADER = struct.Struct("<II")
-KILOHEARTS_VERSION = 1
+_WORD_THEN_LENGTH = struct.Struct("<II")
 
 
-def kilohearts_wrap(payload: bytes) -> bytes:
-    """Wrap a kHs VST2 payload the way its VST3 expects it.
+@dataclasses.dataclass(frozen=True, slots=True)
+class WordThenLength:
+    """The patch behind two little-endian u32: a fixed ``word``, then the patch's byte count.
 
-    The zip the VST2 stores raw is preceded by ``(1, payload length)``.
-    Sound-validated on kHs Distortion and kHs Filter, and what every
-    Kilohearts plugin map's VST3 framing does.
+    Kilohearts' VST3s write 1 there (heard on kHs Distortion and kHs Filter), sforzando's 0. Both words are
+    checked, so a blob that merely opens with the word is not taken for this shape.
     """
-    return KILOHEARTS_HEADER.pack(KILOHEARTS_VERSION, len(payload)) + payload
 
+    word: int
 
-def kilohearts_unwrap(state: bytes) -> bytes | None:
-    """The payload inside a kHs VST3 state, or None if the two words do not fit it.
+    def lift(self, state: bytes) -> bytes:
+        size = _WORD_THEN_LENGTH.size
+        if len(state) < size or _WORD_THEN_LENGTH.unpack_from(state) != (self.word, len(state) - size):
+            raise StateTransformError(f"This state does not open with {self.word} and the byte count of what follows")
+        return state[size:]
 
-    Both words are checked. A blob whose first word happens to be 1 is not this
-    shape unless the second accounts for everything after the header.
-    """
-    if len(state) < KILOHEARTS_HEADER.size:
-        return None
-    version, length = KILOHEARTS_HEADER.unpack_from(state)
-    if version != KILOHEARTS_VERSION or length != len(state) - KILOHEARTS_HEADER.size:
-        return None
-    return state[KILOHEARTS_HEADER.size :]
+    def lower(self, patch: bytes) -> bytes:
+        return _WORD_THEN_LENGTH.pack(self.word, len(patch)) + patch
 
 
 def izotope_unwrap(chunk: bytes) -> bytes | None:
@@ -242,7 +239,7 @@ def vstw_chunk(buffer: bytes) -> bytes | None:
         return None
 
 
-def vstw_wrap(chunk: bytes, fx_id: int, fx_version: int) -> bytes:
+def vstw_wrap(chunk: bytes, fx_id: int, fx_version: int, program_count: int = 0) -> bytes:
     """Wrap ``chunk`` in the ``VstW`` envelope a JUCE VST3 writes, for one plugin.
 
     Measured 2026-10-22 on ValhallaFreqEcho 1.2.8 and ValhallaSupermassive
@@ -254,12 +251,12 @@ def vstw_wrap(chunk: bytes, fx_id: int, fx_version: int) -> bytes:
     wrote, and a patch written this way reads back unchanged.
 
     The caller brings the two numbers: they belong to the target plugin, not to
-    the chunk.
+    the chunk. Soundtoys' banks are the same but declare one program.
     """
     bank = FxbChunkBank(
         fx_id=fx_id.to_bytes(4, "big", signed=True),
         fx_version=fx_version,
-        program_count=0,
+        program_count=program_count,
         chunk=chunk,
         version=_VSTW_BANK_VERSION,
     )
@@ -340,6 +337,19 @@ class Verbatim:
 
 
 VERBATIM = Verbatim()
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class Unseen:
+    """A format whose saved state nobody has seen or decoded: reading or writing it is refused."""
+
+    name: str
+
+    @refused
+    def lift(self, state: bytes) -> bytes:
+        raise StateTransformError(f"{self.name}'s state in this format is not measured")
+
+    lower = lift
 
 
 _LENGTH_PREFIX = struct.Struct("<I")
